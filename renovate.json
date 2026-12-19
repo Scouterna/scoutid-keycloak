@@ -1,0 +1,36 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "Europe/Stockholm",
+  "automerge": false,
+  "prHourlyLimit": 0,
+  "customManagers": [
+    {
+      "description": "Versions in Dockerfile ARGs that have a '# renovate:' comment on the line above",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+ARG \\w+=\"(?<currentValue>[^\"]+)\""
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "UBI: only plain X.Y tags, not the X.Y-<build> tags that are published for every rebuild",
+      "matchPackageNames": ["registry.access.redhat.com/ubi9/ubi"],
+      "allowedVersions": "/^\\d+\\.\\d+$/"
+    },
+    {
+      "description": "Keycloak: always offer the patch release separately, so a security fix isn't hidden behind a new minor version",
+      "matchPackageNames": ["quay.io/keycloak/keycloak"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "GitHub Actions: one grouped PR per month, major versions included",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions",
+      "separateMajorMinor": false,
+      "schedule": ["* * 1 * *"]
+    }
+  ]
+}

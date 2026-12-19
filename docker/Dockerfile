@@ -1,9 +1,12 @@
 # syntax=docker/dockerfile:1
 
-# You should update all versions to the latest stable versions before building
+# Renovate opens PRs for new versions (see renovate.json). The "# renovate:" comments tell it where to look.
 ARG KEYCLOAK_TAG="26.8.3"
+# renovate: datasource=maven depName=com.azure:azure-identity-extensions
 ARG AZURE_IDENTITY_EXTENSIONS_VERSION="1.2.5"
+# renovate: datasource=github-releases depName=Scouterna/scoutid-keycloak-provider extractVersion=^v(?<version>.+)$
 ARG SCOUTNET_PROVIDER_VERSION="1.0.2"
+# renovate: datasource=github-releases depName=Scouterna/scoutid-keycloak-theme extractVersion=^v(?<version>.+)$
 ARG SCOUTID_THEME_VERSION="1.0.0"
 
 # The rest of this file is based on multiple sources:
@@ -16,7 +19,7 @@ RUN mkdir -p /mnt/rootfs
 RUN dnf install --installroot /mnt/rootfs curl jq --releasever 9 --setopt install_weak_deps=false --nodocs -y; dnf --installroot /mnt/rootfs clean all
 
 
-FROM maven:latest AS maven
+FROM maven:3.10.3 AS maven
 ARG AZURE_IDENTITY_EXTENSIONS_VERSION
 ARG SCOUTNET_PROVIDER_VERSION
 ARG SCOUTID_THEME_VERSION
@@ -31,10 +34,10 @@ RUN mvn dependency:copy -Dartifact=com.azure:azure-identity-extensions:${AZURE_I
 RUN mvn dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/jar
 
 # Download the Scoutnet Authenticator JAR
-RUN cd /jar && curl -LO https://github.com/Scouterna/scoutid-keycloak-provider/releases/download/v${SCOUTNET_PROVIDER_VERSION}/keycloak-scoutnet-authenticator-${SCOUTNET_PROVIDER_VERSION}.jar
+RUN cd /jar && curl -fLO https://github.com/Scouterna/scoutid-keycloak-provider/releases/download/v${SCOUTNET_PROVIDER_VERSION}/keycloak-scoutnet-authenticator-${SCOUTNET_PROVIDER_VERSION}.jar
 
 # Download the ScoutID Theme JAR
-RUN cd /jar && curl -LO https://github.com/Scouterna/scoutid-keycloak-theme/releases/download/v${SCOUTID_THEME_VERSION}/keycloak-theme-for-kc-all-other-versions.jar
+RUN cd /jar && curl -fLO https://github.com/Scouterna/scoutid-keycloak-theme/releases/download/v${SCOUTID_THEME_VERSION}/keycloak-theme-for-kc-all-other-versions.jar
 
 FROM quay.io/keycloak/keycloak:${KEYCLOAK_TAG} AS builder
 
