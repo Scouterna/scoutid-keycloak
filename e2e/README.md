@@ -75,13 +75,14 @@ One file per area under `tests/`:
 | remember-me | `test_remember_me.py` | stored persistent token, cookie re-auth, profile refresh from Scoutnet, revoked token falls back to the password form, outage keeps the stored data |
 | data freshness | `test_freshness.py` | refresh and offline tokens, silent auth, security levels, outage, its cap and backoff, timeout, rejected, renewed and missing key, removed member, `max_age`, token exchange, identity provider login, concurrent refreshes |
 | session | `test_session.py` | SSO cookie, logout, refresh token |
+| consent | `test_consent.py` | a client created like a human does (no `consentRequired`) asks on first login, remembers per user, decline gives `access_denied`; the client policy acts on creation only, so switching consent off sticks; built-ins untouched; `consent-audit.py` from the chart. `Browser` accepts consent by default (`browser.consent = None` to see the page) |
 | fake BankID | `test_bankid_mock.py` | the fake IdP is registered and issues `personnummer` and an opaque `sub` |
 
 ## Browser smoke test
 
 `smoke/test_smoke.py` drives the real login page with Playwright, in the pinned
 `mcr.microsoft.com/playwright/python` container on the host network (needs `pip` access once per run):
-the ScoutID theme renders (no Keycloak default theme), and a password login with remember-me unchecked
+the ScoutID theme renders (no Keycloak default theme), and a password login with remember-me unchecked, sharing on the consent page,
 lands on the test client and logs out. Two tests; everything else is covered by the HTTP suite.
 `SMOKE=0` skips it in a full run.
 

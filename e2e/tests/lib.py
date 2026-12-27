@@ -4,14 +4,18 @@ A `Browser` is one cookie jar following the OIDC authorization code flow (PKCE) 
 the real login pages. The ScoutID theme renders pages with JavaScript, so a page is read
 from the `kcContext` that Keycloak's FreeMarker template embeds in the HTML.
 """
-import base64, hashlib, http.cookiejar, json, os, re, secrets
+import base64, hashlib, http.cookiejar, json, os, re, secrets, time
 import urllib.error, urllib.parse, urllib.request
 
 KC = f"http://localhost:{os.environ.get('KEYCLOAK_PORT', '8280')}"
 SCOUTNET = f"http://localhost:{os.environ.get('SCOUTNET_PORT', '8291')}"
 REALM = "scoutid"
 CLIENT = "e2e-client"
-REDIRECT = "http://localhost:8299/callback"
+# The relying party's redirect target; nothing listens there except the browser smoke test.
+# Change the port (and the overlay follows) if 8299 is taken on this machine.
+REDIRECT_PORT = os.environ.get("E2E_REDIRECT_PORT", "8299")
+REDIRECT_BASE = f"http://localhost:{REDIRECT_PORT}/"
+REDIRECT = f"{REDIRECT_BASE}callback"
 OIDC = f"{KC}/realms/{REALM}/protocol/openid-connect"
 
 CONSENT_PAGE = "login-oauth-grant.ftl"
@@ -65,7 +69,7 @@ class Browser:
         self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), NoRedirect)
         self.verifier = None
         self.scope = "openid profile email phone scoutnet-memberships"
-        # A chart with consent by default asks on the first login to a service. The browser answers
+        # Every relying party asks for consent on the first login. By default the browser answers
         # "accept" like a user would, so a test about something else is not about consent; set to
         # "cancel" to decline, or None to be handed the consent page.
         self.consent = "accept"
@@ -152,9 +156,9 @@ class Browser:
         return status, (json.loads(body) if status == 200 else body)
 
     def logout(self, id_token):
-        q = urllib.parse.urlencode(dict(id_token_hint=id_token, post_logout_redirect_uri="http://localhost:8299/",
+        q = urllib.parse.urlencode(dict(id_token_hint=id_token, post_logout_redirect_uri=REDIRECT_BASE,
                                         client_id=self.client))
-        return self.follow(f"{OIDC}/logout?{q}", stop="http://localhost:8299/")
+        return self.follow(f"{OIDC}/logout?{q}", stop=REDIRECT_BASE)
 
 
 def decode_jwt(tok):
@@ -166,18 +170,29 @@ def mock(path, body=None):
     """Call the mock Scoutnet's admin endpoint: `state` is a GET, everything else a POST with a JSON body."""
     get = path == "state"
     req = urllib.request.Request(f"{SCOUTNET}/admin/{path}", method="GET" if get else "POST",
-                                 data=None if get else json.dumps(body or {}).encode())
+                                 data=None if get else json.dumps(body or {}).encode(),
+                                 headers={} if get else {"Content-Type": "application/json"})
     return json.load(urllib.request.urlopen(req))
+
+
+_admin_token = {"value": None, "expires": 0.0}
+
+
+def admin_token():
+    """The bootstrap admin's token, reused until shortly before it expires."""
+    if time.time() >= _admin_token["expires"]:
+        data = urllib.parse.urlencode(dict(grant_type="password", client_id="admin-cli", username="admin", password="admin")).encode()
+        t = json.load(urllib.request.urlopen(urllib.request.Request(
+            f"{KC}/realms/master/protocol/openid-connect/token", data=data)))
+        _admin_token.update(value=t["access_token"], expires=time.time() + t["expires_in"] - 10)
+    return _admin_token["value"]
 
 
 def kc_admin(path, method="GET", body=None, realm=REALM):
     """Call Keycloak's admin REST API of a realm (scoutid) as the bootstrap admin."""
-    data = urllib.parse.urlencode(dict(grant_type="password", client_id="admin-cli", username="admin", password="admin")).encode()
-    token = json.load(urllib.request.urlopen(urllib.request.Request(
-        f"{KC}/realms/master/protocol/openid-connect/token", data=data)))["access_token"]
     req = urllib.request.Request(f"{KC}/admin/realms/{realm}/{path}", method=method,
                                  data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+                                 headers={"Authorization": f"Bearer {admin_token()}", "Content-Type": "application/json"})
     with urllib.request.urlopen(req) as r:
         raw = r.read()
     return json.loads(raw) if raw else None

@@ -107,6 +107,11 @@ function state() {
 }
 
 async function admin(req, res, path) {
+  // A browser cannot send application/json cross-site without a CORS preflight, which the mock
+  // never answers: this keeps a web page from driving the test controls on localhost.
+  if (req.method !== 'GET' && !/^application\/json\s*(;|$)/i.test(req.headers['content-type'] || '')) {
+    return send(res, 415, { err: 'Content-Type: application/json required' });
+  }
   const body = await readBody(req);
   if (path === '/admin/state') return send(res, 200, state());
   if (req.method !== 'POST') return send(res, 405, { err: 'POST required' });

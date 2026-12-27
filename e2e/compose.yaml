@@ -16,6 +16,7 @@ x-config-cli: &config-cli
     IMPORT_MANAGED_GROUP: no-delete
     IMPORT_FILES_LOCATIONS: /config/*
     E2E_PUBLIC_URL: http://localhost:${KEYCLOAK_PORT:-8280}
+    E2E_REDIRECT_PORT: ${E2E_REDIRECT_PORT:-8299}
   depends_on:
     keycloak:
       condition: service_healthy

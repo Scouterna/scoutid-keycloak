@@ -6,8 +6,9 @@
 realm: scoutid
 
 clients:
-  # Public client, auth code + PKCE, no consent. The redirect target does not exist;
-  # the test suite stops at the redirect and reads the code from it.
+  # Public client, auth code + PKCE. Like every client it asks for consent on the first login
+  # (the chart's client policy); the test browser accepts by default. The redirect target does
+  # not exist; the test suite stops at the redirect and reads the code from it.
   - clientId: e2e-client
     name: e2e test client
     enabled: true
@@ -15,10 +16,10 @@ clients:
     standardFlowEnabled: true
     directAccessGrantsEnabled: false
     redirectUris:
-      - "http://localhost:8299/callback"
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
     attributes:
       pkce.code.challenge.method: S256
-      post.logout.redirect.uris: "http://localhost:8299/*"
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
     defaultClientScopes:
       - basic
       - acr
@@ -40,7 +41,7 @@ clients:
     standardFlowEnabled: true
     directAccessGrantsEnabled: false
     redirectUris:
-      - "http://localhost:8299/callback"
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
     attributes:
       pkce.code.challenge.method: S256
     defaultClientScopes:
@@ -55,7 +56,7 @@ clients:
     standardFlowEnabled: true
     directAccessGrantsEnabled: false
     redirectUris:
-      - "http://localhost:8299/callback"
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
     attributes:
       pkce.code.challenge.method: S256
     defaultClientScopes:
@@ -72,7 +73,7 @@ clients:
     standardFlowEnabled: true
     directAccessGrantsEnabled: false
     redirectUris:
-      - "http://localhost:8299/callback"
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
     attributes:
       pkce.code.challenge.method: S256
     defaultClientScopes:

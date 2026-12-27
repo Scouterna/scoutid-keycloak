@@ -1,14 +1,18 @@
 """Browser smoke test: the real login page in a real browser. Runs in the Playwright container
 (see run.sh smoke) against the stack's Keycloak, reached on the host network."""
-import os, threading, unittest
+import os, sys, threading, unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlencode
 
 from playwright.sync_api import sync_playwright
 
+# The suite's helpers (stdlib only); run.sh mounts all of e2e/.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from tests.lib import A, REDIRECT, REDIRECT_BASE, REDIRECT_PORT, reset_world
+
 KC = f"http://localhost:{os.environ.get('KEYCLOAK_PORT', '8280')}/realms/scoutid/protocol/openid-connect"
-CALLBACK = "http://localhost:8299/callback"
-AFTER_LOGOUT = "http://localhost:8299/"
+CALLBACK = REDIRECT
+AFTER_LOGOUT = REDIRECT_BASE
 LOGIN_URL = f"{KC}/auth?" + urlencode(dict(
     client_id="e2e-client", redirect_uri=CALLBACK, response_type="code", scope="openid",
     code_challenge="a" * 43, code_challenge_method="S256"))
@@ -27,7 +31,9 @@ class TestClient(BaseHTTPRequestHandler):
 class LoginInABrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.client = HTTPServer(("127.0.0.1", 8299), TestClient)
+        # The user may have a stored consent (or a session) from earlier tests: start clean.
+        reset_world(f"{A[1]}@scoutnet")
+        cls.client = HTTPServer(("127.0.0.1", int(REDIRECT_PORT)), TestClient)
         threading.Thread(target=cls.client.serve_forever, daemon=True).start()
         cls.playwright = sync_playwright().start()
         cls.browser = cls.playwright.chromium.launch()
@@ -55,10 +61,9 @@ class LoginInABrowser(unittest.TestCase):
         page.get_by_label("Lösenord").fill("losenA")
         self.assertFalse(page.get_by_label("Kom ihåg mig").is_checked(), "remember me is unchecked")
         page.get_by_role("button", name="Logga in", exact=True).click()
-        # A chart with consent by default asks first. The button by its name: its label depends on the theme.
-        page.wait_for_function("document.querySelector('[name=accept]') || location.search.includes('code=')")
-        if page.locator("[name=accept]").count():
-            page.locator("[name=accept]").click()
+        # Every client asks for consent on the first login (the chart's client policy).
+        # By its name, not its label: the label depends on the theme version ("Ja" in Keycloak's page).
+        page.locator("[name=accept]").click()
         page.wait_for_url(f"{CALLBACK}?*")
         self.assertIn("code=", page.url)
         self.assertEqual(page.locator("body").inner_text(), "test client")

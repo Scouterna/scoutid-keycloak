@@ -21,6 +21,8 @@
 #   THEME_JAR          build the image with this theme jar (dev: mount it) instead of the released one
 #   SCOUTID_HELM_DIR   checkout of scoutid-keycloak-helm   (default: ../scoutid-keycloak-helm)
 #   KEYCLOAK_PORT      host port of Keycloak               (default: 8280)
+#   E2E_REDIRECT_PORT  port of the relying party's redirect target, which only the smoke test
+#                      listens on                          (default: 8299)
 #   SCOUTNET_PORT      host port of the mock Scoutnet      (default: 8291)
 #   FROM_CHART_REF     chart tag `upgrade` starts from (default: latest release of scoutid-keycloak-helm)
 #   FROM_CHART_DIR     use this chart checkout instead of cloning FROM_CHART_REF
@@ -38,7 +40,7 @@ if [ "${1:-}" = dev ]; then
   case "${2:-}" in up|reload) cmd=dev-$2; shift 2 ;; *) echo "usage: run.sh dev up|reload" >&2; exit 2 ;; esac
 fi
 
-export KEYCLOAK_PORT="${KEYCLOAK_PORT:-8280}" SCOUTNET_PORT="${SCOUTNET_PORT:-8291}"
+export KEYCLOAK_PORT="${KEYCLOAK_PORT:-8280}" SCOUTNET_PORT="${SCOUTNET_PORT:-8291}" E2E_REDIRECT_PORT="${E2E_REDIRECT_PORT:-8299}"
 project="${COMPOSE_PROJECT_NAME:-scoutid-e2e}"
 DEV_STATE="$E2E/.dev-$project"   # exists while a dev stack does: chart checkout, applied config, image
 compose_files=(-f "$E2E/compose.yaml")
@@ -69,9 +71,9 @@ reapply_config() {
 }
 # Pinned Playwright image; keep the version in step with the playwright pin in smoke/requirements.txt.
 run_smoke() {
-  docker run --rm --network host --ipc host -v "$E2E/smoke:/smoke:ro" -e KEYCLOAK_PORT \
+  docker run --rm --network host --ipc host -v "$E2E:/e2e:ro" -e KEYCLOAK_PORT -e SCOUTNET_PORT -e E2E_REDIRECT_PORT \
     mcr.microsoft.com/playwright/python:v1.55.0-noble \
-    sh -c 'pip install -q --disable-pip-version-check --root-user-action=ignore -r /smoke/requirements.txt && python -m unittest discover -s /smoke -v'
+    sh -c 'pip install -q --disable-pip-version-check --root-user-action=ignore -r /e2e/smoke/requirements.txt && python -m unittest discover -s /e2e/smoke -v'
 }
 
 if [ "$cmd" = down ]; then
@@ -83,7 +85,11 @@ fi
 if [ "$cmd" = test ] || [ "$cmd" = smoke ]; then
   curl -sf "http://localhost:$KEYCLOAK_PORT/realms/scoutid" >/dev/null ||
     { echo "no running stack on :$KEYCLOAK_PORT; run e2e/run.sh up first" >&2; exit 2; }
-  if [ "$cmd" = test ]; then run_tests "$@"; else run_smoke; fi
+  if [ "$cmd" = smoke ]; then run_smoke; exit; fi
+  # tests that run helper scripts from the chart (consent-audit) find it here, if there is one
+  SCOUTID_HELM_DIR="$(cd "${SCOUTID_HELM_DIR:-$ROOT/../scoutid-keycloak-helm}" 2>/dev/null && pwd)" || SCOUTID_HELM_DIR=
+  export SCOUTID_HELM_DIR
+  run_tests "$@"
   exit
 fi
 
