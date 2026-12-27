@@ -68,6 +68,8 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       SCOUTNET_BASE_URL: http://mock-scoutnet:8080
+      # Signs the device cookie of the multi-account flows. Test value; the chart reads it from a Secret.
+      SCOUTID_DEVICE_COOKIE_SECRET: e2e-device-cookie-secret-not-for-production-0123456789
     ports:
       - "127.0.0.1:${KEYCLOAK_PORT:-8280}:8080"
     healthcheck:

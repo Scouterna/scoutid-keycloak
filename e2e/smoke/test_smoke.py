@@ -55,16 +55,21 @@ class LoginInABrowser(unittest.TestCase):
         page.get_by_label("Lösenord").fill("losenA")
         self.assertFalse(page.get_by_label("Kom ihåg mig").is_checked(), "remember me is unchecked")
         page.get_by_role("button", name="Logga in", exact=True).click()
+        # A chart with consent by default asks first. The button by its name: its label depends on the theme.
+        page.wait_for_function("document.querySelector('[name=accept]') || location.search.includes('code=')")
+        if page.locator("[name=accept]").count():
+            page.locator("[name=accept]").click()
         page.wait_for_url(f"{CALLBACK}?*")
         self.assertIn("code=", page.url)
         self.assertEqual(page.locator("body").inner_text(), "test client")
 
-        # The SSO session ends at logout: the login page is shown again afterwards.
+        # The SSO session ends at logout: the login page is shown again afterwards, or with multi-account
+        # the chooser with the account signed out.
         page.goto(f"{KC}/logout?" + urlencode(dict(client_id="e2e-client", post_logout_redirect_uri=AFTER_LOGOUT)))
-        page.locator("form button[type=submit]").click()
+        page.locator("form button[type=submit]").first.click()  # Keycloak's own, above any "all accounts"
         page.wait_for_url(AFTER_LOGOUT)
         page.goto(LOGIN_URL)
-        page.get_by_label("Användarnamn").wait_for()
+        page.get_by_label("Användarnamn").or_(page.get_by_text("Utloggad")).wait_for()
 
 
 if __name__ == "__main__":
