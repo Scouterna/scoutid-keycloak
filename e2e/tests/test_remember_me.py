@@ -72,18 +72,15 @@ class RememberMe(unittest.TestCase):
         kind, page = b.authorize()
         self.assertEqual((kind, page.id), ("page", "login.ftl"))
 
-    def test_scoutnet_outage_never_issues_newer_data(self):
-        # Releases without data freshness show the password form; with it, the stored data is used.
+    def test_scoutnet_outage_keeps_the_stored_data(self):
         b = Browser()
         b.login_tokens(A, remember=True)
         make_fetch_due()
         mock("rename/forelder-a", {"first": "Nyttnamn", "last": "Ändrat"})
         mock("outage", {"enabled": True})
         try:
-            kind, result = b.authorize()
-            if kind == "callback":
-                self.assertEqual(b.tokens(result)["id"]["given_name"], "Förälder")
-            else:
-                self.assertEqual(result.id, "login.ftl")
+            kind, params = b.authorize()
+            self.assertEqual(kind, "callback", "no password while Scoutnet is down")
+            self.assertEqual(b.tokens(params)["id"]["given_name"], "Förälder")
         finally:
             mock("outage", {"enabled": False})

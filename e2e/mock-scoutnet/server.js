@@ -9,7 +9,8 @@ const TOKEN_TTL_MS = 10 * 60 * 1000; // non-persistent tokens
 
 let P = people();
 let profileFetches = 0; // calls of /api/get/profile since the last reset
-let outage = false; // profile, roles and token refresh answer 503
+let outage = false; // profile, roles and token refresh answer this status (503 by default)
+let delayMs = 0; // profile, roles and token refresh answer this late
 const tokens = new Map(); // token -> { key, persistent, appId, expires }
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -96,6 +97,7 @@ function userRoles(p) {
 function state() {
   return {
     outage,
+    delayMs,
     profileFetches,
     people: Object.entries(P).map(([key, p]) => ({
       key, first: p.first, last: p.last, member: p.member, memberNo: p.memberNo, pnr: p.pnr, email: p.email,
@@ -110,11 +112,16 @@ async function admin(req, res, path) {
   if (req.method !== 'POST') return send(res, 405, { err: 'POST required' });
   let m;
   if ((m = /^\/admin\/make-member\/([\w-]+)$/.exec(path)) && P[m[1]]) { P[m[1]].member = true; }
+  else if ((m = /^\/admin\/remove-member\/([\w-]+)$/.exec(path)) && P[m[1]]) { P[m[1]].member = false; }
   else if ((m = /^\/admin\/revoke-tokens\/([\w-]+)$/.exec(path)) && P[m[1]]) {
     for (const [t, v] of tokens) if (v.key === m[1]) tokens.delete(t);
-  } else if (path === '/admin/outage') { outage = !!body.enabled; }
+  } else if ((m = /^\/admin\/expire-tokens\/([\w-]+)$/.exec(path)) && P[m[1]]) {
+    // Persistent tokens stop working for the profile, but can still be exchanged for new ones.
+    for (const v of tokens.values()) if (v.key === m[1]) v.stale = true;
+  } else if (path === '/admin/outage') { outage = body.enabled ? Number(body.status) || 503 : false; }
+  else if (path === '/admin/delay') { delayMs = Number(body.ms) || 0; }
   else if ((m = /^\/admin\/rename\/([\w-]+)$/.exec(path)) && P[m[1]]) { P[m[1]].first = String(body.first); P[m[1]].last = String(body.last); }
-  else if (path === '/admin/reset') { P = people(); tokens.clear(); outage = false; profileFetches = 0; }
+  else if (path === '/admin/reset') { P = people(); tokens.clear(); outage = false; delayMs = 0; profileFetches = 0; }
   else return send(res, 404, { err: 'unknown admin action or bad input' });
   log('admin:', path);
   send(res, 200, state());
@@ -140,7 +147,10 @@ http.createServer(async (req, res) => {
       return send(res, 200, { token, member: memberSummary(p) });
     }
 
-    if (outage && (path === '/api/refresh_token' || path === '/api/get/profile' || path === '/api/get/user_roles')) return send(res, 503, { err: 'Scoutnet is down' });
+    if (path === '/api/refresh_token' || path === '/api/get/profile' || path === '/api/get/user_roles') {
+      if (delayMs) await new Promise((ok) => setTimeout(ok, delayMs));
+      if (outage) return send(res, outage, { err: 'Scoutnet is down' });
+    }
 
     if (path === '/api/refresh_token' && req.method === 'POST') {
       const t = tokenOwner(req);
@@ -153,7 +163,7 @@ http.createServer(async (req, res) => {
 
     if (path === '/api/get/profile' || path === '/api/get/user_roles') {
       const t = tokenOwner(req);
-      if (!t || !P[t.key].member) return send(res, 401, { err: 'Invalid or expired token' });
+      if (!t || t.stale || !P[t.key].member) return send(res, 401, { err: 'Invalid or expired token' });
       if (path.endsWith('profile')) profileFetches++;
       return send(res, 200, path.endsWith('profile') ? profile(P[t.key]) : userRoles(P[t.key]));
     }

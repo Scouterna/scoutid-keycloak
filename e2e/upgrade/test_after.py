@@ -1,5 +1,5 @@
 """Upgrade test, step 2: on the candidate image and the same database, the state is intact."""
-import unittest
+import json, unittest
 
 from tests.lib import A, OIDC, Browser, kc_user, mock, set_user_attribute
 
@@ -36,6 +36,20 @@ class Survives(unittest.TestCase):
         kind, _ = browser.authorize()
         self.assertEqual(kind, "callback")
         self.assertEqual(mock("state")["profileFetches"], fetches + 1)
+
+    def test_a_session_without_remember_me(self):
+        """It lasts 60 minutes from now on. A release that did not record when a password login fetched the data
+        leaves ScoutID unable to tell its age, and with no stored key the user has to log in again."""
+        status, _, body = Browser().request(f"{OIDC}/token", data=dict(
+            grant_type="refresh_token", refresh_token=state["short_refresh"], client_id="e2e-client"))
+        body = json.loads(body)
+        if state["fetch_time_recorded"]:
+            self.assertEqual(status, 200, body)
+            self.assertLessEqual(body["refresh_expires_in"], 3600)
+        else:
+            self.assertEqual((status, body.get("error")), (400, "invalid_grant"), body)
+            kind, page = browser_with(state["short_cookies"]).authorize()
+            self.assertEqual((kind, page.id), ("page", "login.ftl"))
 
     def test_password_login_finds_the_same_user(self):
         self.assertEqual(Browser().login_tokens(A)["id"]["sub"], state["sub"])

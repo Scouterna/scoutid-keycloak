@@ -60,9 +60,11 @@ class LocalhostPolicy(http.cookiejar.DefaultCookiePolicy):
 class Browser:
     def __init__(self, client=CLIENT):
         self.client = client
+        self.secret = {}   # {"client_secret": ...} for a confidential client
         self.jar = http.cookiejar.CookieJar(policy=LocalhostPolicy())
         self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), NoRedirect)
         self.verifier = None
+        self.scope = "openid profile email phone scoutnet-memberships"
         # A chart with consent by default asks on the first login to a service. The browser answers
         # "accept" like a user would, so a test about something else is not about consent; set to
         # "cancel" to decline, or None to be handed the consent page.
@@ -97,11 +99,11 @@ class Browser:
             return "page", page
         raise RuntimeError("too many redirects")
 
-    def authorize(self, scope="openid profile email phone scoutnet-memberships", **extra):
+    def authorize(self, scope=None, **extra):
         """Start an authorization code flow with PKCE. Returns what the browser would see."""
         self.verifier = secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
-        q = dict(client_id=self.client, redirect_uri=REDIRECT, response_type="code", scope=scope,
+        q = dict(client_id=self.client, redirect_uri=REDIRECT, response_type="code", scope=scope or self.scope,
                  state=secrets.token_hex(4), nonce=secrets.token_hex(4),
                  code_challenge=challenge, code_challenge_method="S256", **extra)
         return self.follow(f"{OIDC}/auth?" + urllib.parse.urlencode(q))
@@ -125,7 +127,7 @@ class Browser:
         """Exchange the code from the callback. Returns the token response plus decoded id/access tokens."""
         status, _, body = self.request(f"{OIDC}/token", data=dict(
             grant_type="authorization_code", code=params["code"], client_id=self.client,
-            redirect_uri=REDIRECT, code_verifier=self.verifier))
+            redirect_uri=REDIRECT, code_verifier=self.verifier, **self.secret))
         assert status == 200, (status, body)
         t = json.loads(body)
         t["id"], t["at"] = decode_jwt(t["id_token"]), decode_jwt(t["access_token"])
@@ -135,6 +137,15 @@ class Browser:
         kind, res = self.login(who, **kw)
         assert kind == "callback", f"login failed: {getattr(res, 'id', res)} {getattr(res, 'error', '')}"
         return self.tokens(res)
+
+    def refresh(self, tokens):
+        """Refresh-token grant. Returns (status, response), with the tokens decoded on success."""
+        status, _, body = self.request(f"{OIDC}/token", data=dict(
+            grant_type="refresh_token", refresh_token=tokens["refresh_token"], client_id=self.client, **self.secret))
+        t = json.loads(body)
+        if status == 200:
+            t["id"], t["at"] = decode_jwt(t["id_token"]), decode_jwt(t["access_token"])
+        return status, t
 
     def userinfo(self, access_token):
         status, _, body = self.request(f"{OIDC}/userinfo", headers={"Authorization": f"Bearer {access_token}"})
@@ -159,12 +170,12 @@ def mock(path, body=None):
     return json.load(urllib.request.urlopen(req))
 
 
-def kc_admin(path, method="GET", body=None):
-    """Call Keycloak's admin REST API of the scoutid realm as the bootstrap admin."""
+def kc_admin(path, method="GET", body=None, realm=REALM):
+    """Call Keycloak's admin REST API of a realm (scoutid) as the bootstrap admin."""
     data = urllib.parse.urlencode(dict(grant_type="password", client_id="admin-cli", username="admin", password="admin")).encode()
     token = json.load(urllib.request.urlopen(urllib.request.Request(
         f"{KC}/realms/master/protocol/openid-connect/token", data=data)))["access_token"]
-    req = urllib.request.Request(f"{KC}/admin/realms/{REALM}/{path}", method=method,
+    req = urllib.request.Request(f"{KC}/admin/realms/{realm}/{path}", method=method,
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     with urllib.request.urlopen(req) as r:

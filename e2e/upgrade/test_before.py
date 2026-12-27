@@ -1,7 +1,7 @@
 """Upgrade test, step 1: on the previous release, create state through the real flows."""
 import unittest
 
-from tests.lib import A, Browser
+from tests.lib import A, D, Browser
 
 from .common import BANKID_USER, dump_cookies, login_with_bankid, save, snapshot
 
@@ -17,5 +17,11 @@ class CreateState(unittest.TestCase):
         person = snapshot(BANKID_USER)
         self.assertEqual(person["federated"], ["bankid"])
 
-        save(member=member, person=person, sub=tokens["id"]["sub"],
+        # someone without "remember me": no Scoutnet key is stored for them
+        short = Browser()
+        short_refresh = short.login_tokens(D)["refresh_token"]
+        fetch_time_recorded = "scoutnet_last_fetch" in snapshot(f"{D[1]}@scoutnet")["attributes"]
+
+        save(short_refresh=short_refresh, short_cookies=dump_cookies(short), fetch_time_recorded=fetch_time_recorded,
+             member=member, person=person, sub=tokens["id"]["sub"],
              refresh_token=tokens["refresh_token"], cookies=dump_cookies(browser))

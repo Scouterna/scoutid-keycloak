@@ -61,7 +61,8 @@ released one; not with `SCOUTID_IMAGE`), `SCOUTID_IMAGE` (test an existing image
 container logs are in `e2e/logs/`.
 
 Mock Scoutnet's admin endpoints (`GET /admin/state`, `POST /admin/rename/<key>`, `revoke-tokens/<key>`,
-`outage`, `reset`) are on `http://localhost:8291`. Keycloak is on `http://localhost:8280` (admin / admin).
+`expire-tokens/<key>` (rejected, but renewable), `remove-member/<key>`, `outage` (optionally with a `status`), `delay`,
+`reset`) are on `http://localhost:8291`. Keycloak is on `http://localhost:8280` (admin / admin).
 
 ## Covered today
 
@@ -71,7 +72,8 @@ One file per area under `tests/`:
 |---|---|---|
 | login | `test_login.py` | password login by member number, personnummer, email; wrong password, unknown user, non-member, Scoutnet outage refused |
 | claims | `test_claims.py` | ID token, access token and userinfo claims, memberships, no personnummer in tokens; `sub` for a client with only profile and email |
-| remember-me | `test_remember_me.py` | stored persistent token, cookie re-auth, profile refresh from Scoutnet, revoked token falls back to the password form |
+| remember-me | `test_remember_me.py` | stored persistent token, cookie re-auth, profile refresh from Scoutnet, revoked token falls back to the password form, outage keeps the stored data |
+| data freshness | `test_freshness.py` | refresh and offline tokens, silent auth, security levels, outage, its cap and backoff, timeout, rejected, renewed and missing key, removed member, `max_age`, token exchange, identity provider login, concurrent refreshes |
 | session | `test_session.py` | SSO cookie, logout, refresh token |
 | fake BankID | `test_bankid_mock.py` | the fake IdP is registered and issues `personnummer` and an opaque `sub` |
 

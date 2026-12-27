@@ -28,6 +28,8 @@ clients:
       - email
       - phone
       - scoutnet-memberships
+    optionalClientScopes:
+      - offline_access
 
   # Registered with only profile and email, as a relying party might be: its access tokens must still
   # carry `sub`.
@@ -42,6 +44,58 @@ clients:
     attributes:
       pkce.code.challenge.method: S256
     defaultClientScopes:
+      - profile
+      - email
+
+  # Security level "low": the level's scope as a default client scope.
+  - clientId: e2e-low-client
+    name: e2e low risk client
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:8299/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+    defaultClientScopes:
+      - basic
+      - profile
+      - email
+      - scoutid-level-low
+
+  # Security level "high": the level's scope as a default client scope.
+  - clientId: e2e-high-client
+    name: e2e high security level client
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:8299/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+    defaultClientScopes:
+      - basic
+      - profile
+      - email
+      - scoutid-level-high
+
+  # A confidential client that may ask for token exchange; ScoutID refuses it.
+  - clientId: e2e-exchange-client
+    name: e2e token exchange client
+    enabled: true
+    publicClient: false
+    secret: e2e-exchange-secret
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:8299/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      standard.token.exchange.enabled: "true"
+    defaultClientScopes:
+      - basic
       - profile
       - email
 
