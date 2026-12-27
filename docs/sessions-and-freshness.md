@@ -71,7 +71,7 @@ Two hooks in the provider cover the ways a token is issued:
 
 | Path | Hook |
 |---|---|
-| Login, silent auth, and the code exchange that follows | `scoutnet-cookie-authenticator`: fetches when the data is older than both the flow's interval and the client's freshness. The password login is a fetch itself. A request that demands a new login (`prompt=login`, an exceeded `max_age`, SAML `ForceAuthn`) gets the password form. |
+| Login, silent auth, and the code exchange that follows | `scoutid-account-chooser` (before multi-account: `scoutnet-cookie-authenticator`): fetches when the data is older than both the flow's interval and the client's freshness. The password login is a fetch itself. A request that demands a new login (`prompt=login`, an exceeded `max_age`, SAML `ForceAuthn`) gets the password form. |
 | Identity provider logins (for example Microsoft, also via `kc_idp_hint`) | `scoutid-freshness-check` in the chart's `ScoutID post broker login` flow, which an admin sets as each provider's *Post login flow*. Without it such a login issues the stored data. |
 | Refresh tokens and offline tokens | Client policy executor `scoutid-data-freshness` on `TOKEN_REFRESH`, applied to every client by `06-client-policies.yaml` in the chart |
 | Token exchange | Refused by the same executor (`invalid_request`): ScoutID does not use it, and it would issue tokens from the stored data. |

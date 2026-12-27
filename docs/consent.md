@@ -76,8 +76,8 @@ A later request for a new scope asks again. Users can withdraw consent in the ac
 console (Applications). A silent `prompt=none` request from a service without consent returns
 `consent_required`.
 
-The theme (`scoutid-keycloak-theme`, `main`) has no own `login-oauth-grant` page, so Keycloakify's
-default page renders it, without ScoutID styling. It needs `kcContext.oauth.code`,
+The theme has its own `login-oauth-grant` page, which also says which account is consenting (theme
+releases without it show Keycloakify's default page). It uses `kcContext.oauth.code`,
 `oauth.clientScopesRequested[].consentScreenText`, `client.name/clientId`, `url.oauthAction`
 and two submit buttons named `accept` and `cancel`.
 
