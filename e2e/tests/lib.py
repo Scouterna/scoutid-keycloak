@@ -73,6 +73,8 @@ class Browser:
         # "accept" like a user would, so a test about something else is not about consent; set to
         # "cancel" to decline, or None to be handed the consent page.
         self.consent = "accept"
+        # The Set-Cookie headers of every response so far, one list per response (a dict of headers keeps only one).
+        self.set_cookies = []
 
     def cookie_names(self):
         return {c.name for c in self.jar}
@@ -81,8 +83,10 @@ class Browser:
         body = urllib.parse.urlencode(data).encode() if data is not None else None
         try:
             r = self.op.open(urllib.request.Request(url, data=body, headers=headers or {}))
+            self.set_cookies.append(r.headers.get_all("Set-Cookie") or [])
             return r.status, dict(r.headers), r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
+            self.set_cookies.append(e.headers.get_all("Set-Cookie") or [])
             return e.code, dict(e.headers), e.read().decode("utf-8", "replace")
 
     def follow(self, url, data=None, stop=REDIRECT):

@@ -91,7 +91,7 @@ clients:
     standardFlowEnabled: true
     directAccessGrantsEnabled: false
     redirectUris:
-      - "http://localhost:8299/callback"
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
     attributes:
       pkce.code.challenge.method: S256
       standard.token.exchange.enabled: "true"
@@ -99,6 +99,64 @@ clients:
       - basic
       - profile
       - email
+
+  # More services for the multi-account tests. No client has a flow override: all use the realm's login.
+
+  - clientId: e2e-other-client
+    name: e2e second service
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
+    defaultClientScopes:
+      - basic
+      - acr
+      - roles
+      - web-origins
+      - profile
+      - email
+      - phone
+      - scoutnet-memberships
+
+  - clientId: e2e-consent-client
+    name: e2e service with consent
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    consentRequired: true
+    redirectUris:
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
+    defaultClientScopes:
+      - basic
+      - acr
+      - roles
+      - web-origins
+      - profile
+      - email
+      - phone
+      - scoutnet-memberships
+
+  # A SAML service. Test only: it may send unsigned requests, so the tests can build them.
+  - clientId: e2e-saml-client
+    name: e2e SAML service
+    protocol: saml
+    enabled: true
+    redirectUris:
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/saml"
+    attributes:
+      saml.client.signature: "false"
+      saml.force.post.binding: "true"
+      saml_force_name_id_format: "true"
+      saml_name_id_format: username
 
 identityProviders:
   - alias: bankid

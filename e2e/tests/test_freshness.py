@@ -148,11 +148,11 @@ class Freshness(unittest.TestCase):
     def test_max_age_and_prompt_login_ask_for_the_password_again(self):
         b, t = self.login()
         time.sleep(2)
-        kind, params = b.authorize(max_age=3600)
+        kind, params = b.authorize(max_age=3600, login_hint=A[1])
         self.assertEqual(kind, "callback")
         self.assertEqual(b.tokens(params)["id"]["auth_time"], t["id"]["auth_time"], "single sign-on is not a new login")
         for demand in ({"prompt": "login"}, {"max_age": 1}):
-            kind, page = b.authorize(**demand)
+            kind, page = b.authorize(login_hint=A[1], **demand)
             self.assertEqual((kind, getattr(page, "id", page)), ("page", "login.ftl"), demand)
         kind, params = b.submit(page, {"username": A[1], "password": A[3], "rememberMe": "on"})
         self.assertEqual(kind, "callback")

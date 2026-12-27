@@ -76,6 +76,8 @@ One file per area under `tests/`:
 | data freshness | `test_freshness.py` | refresh and offline tokens, silent auth, security levels, outage, its cap and backoff, timeout, rejected, renewed and missing key, removed member, `max_age`, token exchange, identity provider login, concurrent refreshes |
 | session | `test_session.py` | SSO cookie, logout, refresh token |
 | consent | `test_consent.py` | a client created like a human does (no `consentRequired`) asks on first login, remembers per user, decline gives `access_denied`; the client policy acts on creation only, so switching consent off sticks; built-ins untouched; `consent-audit.py` from the chart. `Browser` accepts consent by default (`browser.consent = None` to see the page) |
+| multi-account | `test_multi_account.py` | the one login of every service: single account silent, several accounts, the chooser and its remove mode, log out all, `kc_idp_hint`, guardian login scope, prompts and `login_hint`, bindings, signed out and expired accounts, `max_age`, a declined login, tampered and forged device cookie, consent, remember-me, the account list and leaving after a browser restart; includes the canary for the cookie-provider workaround (D30) |
+| SAML | `test_saml.py` | the same login for SAML services: chooser, `IsPassive` (silent or `NoPassive`), `ForceAuthn`, a `Subject` hint, restarting a login (unsigned test client `e2e-saml-client`) |
 | fake BankID | `test_bankid_mock.py` | the fake IdP is registered and issues `personnummer` and an opaque `sub` |
 
 ## Browser smoke test

@@ -1,7 +1,7 @@
 """Upgrade test, step 2: on the candidate image and the same database, the state is intact."""
 import json, unittest
 
-from tests.lib import A, OIDC, Browser, kc_admin, kc_user, mock, set_user_attribute
+from tests.lib import A, D, OIDC, Browser, kc_admin, kc_user, mock, set_user_attribute
 
 from .common import BANKID_USER, browser_with, load, realm_export, save, snapshot
 
@@ -10,6 +10,14 @@ def setUpModule():
     global state
     state = load()
     save(realm_export=realm_export())   # compared by step 3, after the realm config ran again
+
+
+def hinted(browser, who):
+    """A login naming `who`. A session from before the upgrade belongs to no service yet, so the chooser offers it."""
+    kind, page = browser.authorize(login_hint=who[1])
+    if kind == "page" and page.id == "account-chooser.ftl":
+        return browser.submit(page, {"selectedAccount": page.kc["accounts"][0]["key"]})
+    return kind, page
 
 
 class Survives(unittest.TestCase):
@@ -27,13 +35,15 @@ class Survives(unittest.TestCase):
 
     def test_sso_session_and_stored_scoutnet_token_still_work(self):
         browser = browser_with(state["cookies"])
-        kind, params = browser.authorize()
+        kind, params = hinted(browser, A)
         self.assertEqual(kind, "callback", "the SSO cookie needs no password")
-        self.assertEqual(browser.tokens(params)["id"]["sub"], state["sub"])
+        id_token = browser.tokens(params)["id"]
+        self.assertEqual(id_token["sub"], state["sub"])
+        self.assertEqual(id_token["scoutid_relation"], "self", "an existing client gets the claim too")
         # make the profile fetch due: it must succeed with the token credential stored before the upgrade
         set_user_attribute(kc_user(f"{A[1]}@scoutnet"), "scoutnet_last_fetch", "0")
         fetches = mock("state")["profileFetches"]
-        kind, _ = browser.authorize()
+        kind, _ = hinted(browser, A)
         self.assertEqual(kind, "callback")
         self.assertEqual(mock("state")["profileFetches"], fetches + 1)
 
@@ -48,12 +58,16 @@ class Survives(unittest.TestCase):
             self.assertLessEqual(body["refresh_expires_in"], 3600)
         else:
             self.assertEqual((status, body.get("error")), (400, "invalid_grant"), body)
-            kind, page = browser_with(state["short_cookies"]).authorize()
+            kind, page = hinted(browser_with(state["short_cookies"]), D)
             self.assertEqual((kind, page.id), ("page", "login.ftl"))
 
     def test_an_existing_client_keeps_its_consent_setting(self):
         """Consent by default applies when a client is created; one from before the upgrade is left alone."""
         self.assertFalse(kc_admin("clients?clientId=e2e-client")[0]["consentRequired"])
+
+    def test_the_new_login_flow_has_replaced_the_old_one(self):
+        self.assertEqual(kc_admin("")["browserFlow"], "ScoutID login")
+        self.assertNotIn("ScoutID browser login", [f["alias"] for f in kc_admin("authentication/flows")])
 
     def test_password_login_finds_the_same_user(self):
         self.assertEqual(Browser().login_tokens(A)["id"]["sub"], state["sub"])

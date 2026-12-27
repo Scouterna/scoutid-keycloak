@@ -71,10 +71,29 @@ class LoginInABrowser(unittest.TestCase):
         # The SSO session ends at logout: the login page is shown again afterwards, or with multi-account
         # the chooser with the account signed out.
         page.goto(f"{KC}/logout?" + urlencode(dict(client_id="e2e-client", post_logout_redirect_uri=AFTER_LOGOUT)))
-        page.locator("form button[type=submit]").first.click()  # Keycloak's own, above any "all accounts"
+        page.locator("form button[type=submit]").first.click()  # Keycloak's own, above "all accounts"
         page.wait_for_url(AFTER_LOGOUT)
+
+        # The account stays in the chooser, signed out; remove mode and back; it logs in again with the number filled in.
         page.goto(LOGIN_URL)
-        page.get_by_label("Användarnamn").or_(page.get_by_text("Utloggad")).wait_for()
+        page.get_by_text("Utloggad").wait_for()
+        page.get_by_role("button", name="Ta bort ett konto").click()
+        page.get_by_role("button", name="Ta bort från den här enheten").wait_for()
+        page.get_by_role("button", name="Klar").click()
+        card = page.get_by_role("button", name="Förälder A")
+        self.assertNotIn("9100001", card.inner_text(), "a signed out card shows the name only")
+        card.click()
+        self.assertEqual(page.get_by_label("Användarnamn").input_value(), "9100001")
+
+        # Log out all accounts, from the logout page: the device forgets them.
+        page.get_by_label("Lösenord").fill("losenA")
+        page.get_by_role("button", name="Logga in", exact=True).click()
+        page.wait_for_url(f"{CALLBACK}?*")
+        page.goto(f"{KC}/logout?client_id=e2e-client")
+        page.get_by_role("button", name="Logga ut från alla konton").click()
+        page.get_by_text("Du är utloggad från alla konton").wait_for()
+        page.goto(LOGIN_URL)
+        page.get_by_label("Användarnamn").wait_for()
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ class Session(unittest.TestCase):
         b = Browser()
         b.login_tokens(A, remember=True)
         self.assertIn("KEYCLOAK_IDENTITY", b.cookie_names())
-        kind, _ = b.authorize()
+        kind, _ = b.authorize(login_hint=A[1])
         self.assertEqual(kind, "callback")
 
     def test_sso_cookie_without_remember_me_needs_no_password_within_the_window(self):
@@ -22,7 +22,7 @@ class Session(unittest.TestCase):
         b.login_tokens(A)
         self.assertIn("KEYCLOAK_IDENTITY", b.cookie_names())
         fetches = mock("state")["profileFetches"]
-        kind, _ = b.authorize()
+        kind, _ = b.authorize(login_hint=A[1])
         self.assertEqual(kind, "callback")
         self.assertEqual(mock("state")["profileFetches"], fetches)
 
@@ -34,8 +34,8 @@ class Session(unittest.TestCase):
         self.assertEqual(kind, "callback", "redirected to post_logout_redirect_uri")
         self.assertEqual(Browser().userinfo(t["access_token"])[0], 401)
         kind, page = b.authorize()
-        self.assertEqual(kind, "page", "SSO cookie no longer works")
-        self.assertIn(page.id, ("login.ftl", "account-chooser.ftl"))  # the chooser: multi-account, signed out
+        self.assertEqual((kind, page.id), ("page", "account-chooser.ftl"), "SSO cookie no longer works")
+        self.assertTrue(page.kc["accounts"][0]["expired"], "the account stays in the list, signed out")
 
     def test_refresh_token_is_issued_and_works(self):
         b = Browser()

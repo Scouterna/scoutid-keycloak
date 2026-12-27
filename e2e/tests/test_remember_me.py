@@ -35,7 +35,7 @@ class RememberMe(unittest.TestCase):
         b = Browser()
         b.login_tokens(A, remember=True)
         fetches = mock("state")["profileFetches"]
-        kind, params = b.authorize()
+        kind, params = b.authorize(login_hint=A[1])
         self.assertEqual(kind, "callback", "SSO cookie logs in without a password")
         self.assertEqual(mock("state")["profileFetches"], fetches)
         self.assertEqual(b.tokens(params)["id"]["scoutnet_member_no"], A[1])
@@ -47,7 +47,7 @@ class RememberMe(unittest.TestCase):
         mock("rename/forelder-a", {"first": "Nyttnamn", "last": "Ändrat"})
         make_fetch_due()
         fetches = mock("state")["profileFetches"]
-        kind, params = b.authorize()
+        kind, params = b.authorize(login_hint=A[1])
         self.assertEqual(kind, "callback")
         after = b.tokens(params)
         self.assertEqual(mock("state")["profileFetches"], fetches + 1)
@@ -59,7 +59,7 @@ class RememberMe(unittest.TestCase):
         b.login_tokens(A, remember=True)
         mock("revoke-tokens/forelder-a")
         make_fetch_due()
-        kind, page = b.authorize()
+        kind, page = b.authorize(login_hint=A[1])
         self.assertEqual((kind, page.id), ("page", "login.ftl"))
         # and the password form still works
         kind, params = b.submit(page, {"username": A[1], "password": A[3]})
@@ -69,7 +69,7 @@ class RememberMe(unittest.TestCase):
         b = Browser()
         b.login_tokens(A, remember=False)
         make_fetch_due()
-        kind, page = b.authorize()
+        kind, page = b.authorize(login_hint=A[1])
         self.assertEqual((kind, page.id), ("page", "login.ftl"))
 
     def test_scoutnet_outage_keeps_the_stored_data(self):
@@ -79,7 +79,7 @@ class RememberMe(unittest.TestCase):
         mock("rename/forelder-a", {"first": "Nyttnamn", "last": "Ändrat"})
         mock("outage", {"enabled": True})
         try:
-            kind, params = b.authorize()
+            kind, params = b.authorize(login_hint=A[1])
             self.assertEqual(kind, "callback", "no password while Scoutnet is down")
             self.assertEqual(b.tokens(params)["id"]["given_name"], "Förälder")
         finally:
