@@ -1,0 +1,53 @@
+# TEST ONLY, upgrade test, applied on the previous release: the same test client and fake BankID
+# identity provider as ../../overlay/20-scoutid-test-config.yaml, without what only the candidate supports.
+# The candidate's full overlay is applied after the upgrade.
+
+realm: scoutid
+
+clients:
+  # Public client, auth code + PKCE, no consent. The redirect target does not exist;
+  # the test suite stops at the redirect and reads the code from it.
+  - clientId: e2e-client
+    name: e2e test client
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:8299/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:8299/*"
+    defaultClientScopes:
+      - basic
+      - acr
+      - roles
+      - web-origins
+      - profile
+      - email
+      - phone
+      - scoutnet-memberships
+
+identityProviders:
+  - alias: bankid
+    displayName: "BankID (fake)"
+    providerId: oidc
+    enabled: true
+    trustEmail: false
+    storeToken: false
+    config:
+      # Browser-facing URLs use the public host name; Keycloak itself reaches the
+      # fake realm over the compose network. The issuer is the public one.
+      issuer: $(env:E2E_PUBLIC_URL)/realms/fake-bankid
+      authorizationUrl: $(env:E2E_PUBLIC_URL)/realms/fake-bankid/protocol/openid-connect/auth
+      tokenUrl: http://keycloak:8080/realms/fake-bankid/protocol/openid-connect/token
+      userInfoUrl: http://keycloak:8080/realms/fake-bankid/protocol/openid-connect/userinfo
+      jwksUrl: http://keycloak:8080/realms/fake-bankid/protocol/openid-connect/certs
+      logoutUrl: $(env:E2E_PUBLIC_URL)/realms/fake-bankid/protocol/openid-connect/logout
+      useJwksUrl: "true"
+      validateSignature: "true"
+      clientId: scoutid
+      clientSecret: scoutid-secret
+      clientAuthMethod: client_secret_post
+      defaultScope: "openid profile email personnummer"
+      syncMode: IMPORT

@@ -3,9 +3,10 @@
 Remember-me makes the provider ask Scoutnet for a persistent token and store it. A later
 login with the SSO cookie re-fetches the profile from Scoutnet (throttled by the flow's
 fetch interval, 60 minutes in the chart) using that token. The tests make the fetch due by
-resetting the user's `scoutnet_last_fetch` attribute through the admin API.
+moving the user's `scoutnet_last_fetch` attribute two hours back through the admin API (not further:
+data older than a day is refused while Scoutnet is down).
 """
-import unittest
+import time, unittest
 
 from .lib import A, Browser, kc_user, mock, reset_world, set_user_attribute
 
@@ -15,7 +16,7 @@ def persistent_tokens(key="forelder-a"):
 
 
 def make_fetch_due():
-    set_user_attribute(kc_user(f"{A[1]}@scoutnet"), "scoutnet_last_fetch", "0")
+    set_user_attribute(kc_user(f"{A[1]}@scoutnet"), "scoutnet_last_fetch", str(int((time.time() - 2 * 3600) * 1000)))
 
 
 class RememberMe(unittest.TestCase):
@@ -71,13 +72,18 @@ class RememberMe(unittest.TestCase):
         kind, page = b.authorize()
         self.assertEqual((kind, page.id), ("page", "login.ftl"))
 
-    def test_scoutnet_outage_keeps_the_password_form(self):
+    def test_scoutnet_outage_never_issues_newer_data(self):
+        # Releases without data freshness show the password form; with it, the stored data is used.
         b = Browser()
         b.login_tokens(A, remember=True)
         make_fetch_due()
+        mock("rename/forelder-a", {"first": "Nyttnamn", "last": "Ändrat"})
         mock("outage", {"enabled": True})
         try:
-            kind, page = b.authorize()
-            self.assertEqual((kind, page.id), ("page", "login.ftl"))
+            kind, result = b.authorize()
+            if kind == "callback":
+                self.assertEqual(b.tokens(result)["id"]["given_name"], "Förälder")
+            else:
+                self.assertEqual(result.id, "login.ftl")
         finally:
             mock("outage", {"enabled": False})

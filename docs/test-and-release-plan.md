@@ -58,7 +58,7 @@ artifact (jar or chart) built into a candidate image.
 | 0 | PR CI (build + unit tests) in provider and theme; align the Keycloak version across image, provider and chart | ½ day |
 | 1 | `e2e/` in this repo: compose environment (T5), mock Scoutnet, fake BankID, test clients overlay, HTTP e2e suite for today's behaviour (password login, claims, cookie re-auth with stored token, profile sync); runs on every PR and before `latest` moves | 2–3 days |
 | 2 | Dockerfile build args for candidate jars; reusable workflow for provider/theme/chart PRs; Renovate with the T3 policy and the approval overview | 1–2 days |
-| 3 | Upgrade test from the previous release; browser smoke test | 2–3 days |
+| 3 | Upgrade test from the previous release (`e2e/run.sh upgrade`); browser smoke test (`e2e/run.sh smoke`); both wired into `e2e.yml`. Built on `test/upgrade-and-smoke` | 2–3 days |
 | 4 | External Scoutnet suite with test accounts | 1 day, when accounts exist |
 | 5 | Staging rehearsal and prod promotion PRs to infra | 1–2 days |
 
