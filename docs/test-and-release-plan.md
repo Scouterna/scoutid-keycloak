@@ -45,8 +45,17 @@ Renovate PR (Keycloak, provider, theme, keycloak-config-cli; related versions gr
                   re-running the realm config is a no-op
  → patch: auto-merge | minor/major: approval PR with overview (T3)
  → merge: release image, latest moves (dev follows)
- → bot PR to infra: rehearse on staging, then a second PR moves prod (human merge)
+ → deployment repo, by schedule or on release: bot PR "rehearse X on staging" (patch: may
+   auto-merge when its checks pass, opt-in; minor/major: human merge)
+ → staging runs X → automated reachability checks → bot PR "move prod to X" (human merge)
 ```
+
+The promotion logic lives in the private deployment repository, not here: it finds
+the newest release newer than prod, edits that repository's environment config,
+and opens the PRs. This repo only publishes releases (and may notify the
+deployment repo of one, so it need not wait for the next scheduled run). Checks
+that need no cluster access are automated; confirming the served image tag and
+the manual first-boot checklist stay with the human who merges the prod PR.
 
 Provider, theme and chart PRs call the same e2e workflow with their candidate
 artifact (jar or chart) built into a candidate image.
@@ -60,7 +69,7 @@ artifact (jar or chart) built into a candidate image.
 | 2 | Dockerfile build args for candidate jars; reusable workflow for provider/theme/chart PRs; Renovate with the T3 policy and the approval overview | 1–2 days |
 | 3 | Upgrade test from the previous release (`e2e/run.sh upgrade`); browser smoke test (`e2e/run.sh smoke`); both wired into `e2e.yml`. Built on `test/upgrade-and-smoke` | 2–3 days |
 | 4 | Recorded Scoutnet answers for the mock, and a check of them with test accounts (`scoutnet-check.py`). Built on `test/external-scoutnet` | 1 day |
-| 5 | Staging rehearsal and prod promotion PRs to infra | 1–2 days |
+| 5 | Staging rehearsal and prod promotion PRs in the deployment repo (built on a local branch, pending push access; patch auto-merge is an opt-in flag, default off) | 1–2 days |
 
 Then multi-account login is built in production quality on top, each step with
 its tests in the suite: (1) several accounts in one browser and the two login
@@ -115,6 +124,7 @@ theme) are the earlier design references.
 - Who may approve minor/major upgrades, and in which channel should the approval
   overview appear?
 - Should promotion to staging be automatic after merge, with prod staying a human
-  step?
+  step? Phase 5 opens the staging PR automatically; only patch releases may
+  auto-merge it, and only if the opt-in flag is set.
 - GitHub Actions capacity for a Keycloak + Postgres environment per PR (standard
   runners should do).
