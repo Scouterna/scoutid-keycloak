@@ -1,0 +1,70 @@
+# TEST ONLY, applied after the chart's scoutid-config: a test client and the fake BankID
+# identity provider in the scoutid realm. The chart's files are not modified.
+#
+# The mock Scoutnet URL is not realm config: the provider reads SCOUTNET_BASE_URL (compose).
+
+realm: scoutid
+
+clients:
+  # Public client, auth code + PKCE, no consent. The redirect target does not exist;
+  # the test suite stops at the redirect and reads the code from it.
+  - clientId: e2e-client
+    name: e2e test client
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:8299/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:8299/*"
+    defaultClientScopes:
+      - basic
+      - acr
+      - roles
+      - web-origins
+      - profile
+      - email
+      - phone
+      - scoutnet-memberships
+
+  # Registered with only profile and email, as a relying party might be: its access tokens must still
+  # carry `sub`.
+  - clientId: e2e-profile-email-client
+    name: e2e client with only profile and email
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:8299/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+    defaultClientScopes:
+      - profile
+      - email
+
+identityProviders:
+  - alias: bankid
+    displayName: "BankID (fake)"
+    providerId: oidc
+    enabled: true
+    trustEmail: false
+    storeToken: false
+    config:
+      # Browser-facing URLs use the public host name; Keycloak itself reaches the
+      # fake realm over the compose network. The issuer is the public one.
+      issuer: $(env:E2E_PUBLIC_URL)/realms/fake-bankid
+      authorizationUrl: $(env:E2E_PUBLIC_URL)/realms/fake-bankid/protocol/openid-connect/auth
+      tokenUrl: http://keycloak:8080/realms/fake-bankid/protocol/openid-connect/token
+      userInfoUrl: http://keycloak:8080/realms/fake-bankid/protocol/openid-connect/userinfo
+      jwksUrl: http://keycloak:8080/realms/fake-bankid/protocol/openid-connect/certs
+      logoutUrl: $(env:E2E_PUBLIC_URL)/realms/fake-bankid/protocol/openid-connect/logout
+      useJwksUrl: "true"
+      validateSignature: "true"
+      clientId: scoutid
+      clientSecret: scoutid-secret
+      clientAuthMethod: client_secret_post
+      defaultScope: "openid profile email personnummer"
+      syncMode: IMPORT

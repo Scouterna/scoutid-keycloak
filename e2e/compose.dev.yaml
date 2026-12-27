@@ -1,0 +1,14 @@
+# Dev mode only (`run.sh dev`), on top of compose.yaml: a fast loop for local changes, never used in CI.
+# The jars are mounted, and a plain `start` makes Keycloak re-augment with them on every restart.
+services:
+  keycloak:
+    entrypoint: ["/bin/bash", "/opt/scoutid-dev/entrypoint.sh"]
+    command: ["start"]
+    environment:
+      # A build option that docker/Dockerfile sets in its build stage only; keep the two in step.
+      KC_FEATURES: user-event-metrics
+    volumes:
+      - ./dev-entrypoint.sh:/opt/scoutid-dev/entrypoint.sh:ro
+      # /dev/null (empty) when not given: the image's released jar is used.
+      - ${DEV_PROVIDER_JAR:-/dev/null}:/opt/scoutid-dev/provider.jar:ro
+      - ${DEV_THEME_JAR:-/dev/null}:/opt/scoutid-dev/theme.jar:ro
