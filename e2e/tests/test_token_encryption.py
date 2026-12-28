@@ -61,10 +61,9 @@ class AtRest(TokenTest):
     def test_database_dump_and_export_contain_no_token(self):
         browser, _ = self.login()
         self.login(D)
-        mock("expire-tokens/forelder-a")   # renewed and stored again
         self.assert_silent_login_fetches(browser)
         issued = mock("issued-tokens")
-        self.assertGreaterEqual(len(issued), 3, "two logins and a renewal")
+        self.assertEqual(len(issued), 2, "one per login")
         [value] = stored_tokens(USER_A)
 
         dump = docker("exec", container("postgres"), "pg_dump", "-U", "keycloak", "keycloak")
@@ -113,15 +112,17 @@ class Refused(TokenTest):
         self.assertEqual(stored_tokens(USER_A), [])
 
     def test_another_refusal_keeps_the_token(self):
-        """A 404 everywhere, as from a wrong SCOUTNET_BASE_URL: refused, but the key may be fine."""
+        """Refused without Scoutnet's error body, as by a proxy or a wrong SCOUTNET_BASE_URL: the key may be fine."""
         browser, tokens = self.login()
         value = stored_tokens(USER_A)
-        mock("outage", {"enabled": True, "status": 404})
-        make_fetch_due()
-        self.assertEqual(browser.refresh(tokens)[0], 400)
-        kind, page = self.relogin(browser)
-        self.assertEqual((kind, page.id), ("page", "login.ftl"))
-        self.assertEqual(stored_tokens(USER_A), value)
+        for status in (401, 403, 404):
+            with self.subTest(status=status):
+                mock("outage", {"enabled": True, "status": status})
+                make_fetch_due()
+                self.assertEqual(browser.refresh(tokens)[0], 400)
+                kind, page = self.relogin(browser)
+                self.assertEqual((kind, page.id), ("page", "login.ftl"))
+                self.assertEqual(stored_tokens(USER_A), value)
 
     def test_an_outage_keeps_the_token(self):
         browser, _ = self.login()

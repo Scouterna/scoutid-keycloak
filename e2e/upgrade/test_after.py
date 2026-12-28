@@ -43,7 +43,13 @@ class Survives(unittest.TestCase):
         # make the profile fetch due: it must succeed with the token credential stored before the upgrade
         set_user_attribute(kc_user(f"{A[1]}@scoutnet"), "scoutnet_last_fetch", "0")
         fetches = mock("state")["profileFetches"]
-        kind, _ = hinted(browser, A)
+        kind, page = hinted(browser, A)
+        if kind == "page" and state["token_agent"].startswith("Java-http-client/"):
+            # Scoutnet ties a token to its User-Agent. An earlier release sent Java's, so its tokens can be
+            # refused once: the password form again, and the token is gone.
+            self.assertEqual(page.id, "login.ftl")
+            self.assertEqual(stored_tokens(f"{A[1]}@scoutnet"), [])
+            return
         self.assertEqual(kind, "callback")
         self.assertEqual(mock("state")["profileFetches"], fetches + 1)
         # a release before token encryption stored it in clear text: reading it encrypted it

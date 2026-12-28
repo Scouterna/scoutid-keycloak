@@ -61,7 +61,7 @@ released one; not with `SCOUTID_IMAGE`), `SCOUTID_IMAGE` (test an existing image
 container logs are in `e2e/logs/`.
 
 Mock Scoutnet's admin endpoints (`GET /admin/state`, `POST /admin/rename/<key>`, `revoke-tokens/<key>`,
-`expire-tokens/<key>` (rejected, but renewable), `remove-member/<key>`, `outage` (optionally with a `status`), `delay`,
+`remove-member/<key>`, `outage` (optionally with a `status`), `delay`,
 `issued-tokens`, `reset`) are on `http://localhost:8291`. Keycloak is on `http://localhost:8280` (admin / admin).
 
 ## Covered today
@@ -73,8 +73,8 @@ One file per area under `tests/`:
 | login | `test_login.py` | password login by member number, personnummer, email; wrong password, unknown user, non-member, Scoutnet outage refused |
 | claims | `test_claims.py` | ID token, access token and userinfo claims, memberships, no personnummer in tokens; `sub` for a client with only profile and email |
 | remember-me | `test_remember_me.py` | stored persistent token, cookie re-auth, profile refresh from Scoutnet, revoked token falls back to the password form, outage keeps the stored data |
-| token encryption | `test_token_encryption.py` | no issued token in a database dump or `kc.sh export`, a value copied to another user, clear text encrypted on use, a revoked token deleted (another refusal keeps it), key rotation, no key, a short key (restarts Keycloak, reads and writes the database with `docker exec`) |
-| data freshness | `test_freshness.py` | refresh and offline tokens, silent auth, security levels, outage, its cap and backoff, timeout, rejected, renewed and missing key, removed member, `max_age`, token exchange, identity provider login, concurrent refreshes |
+| token encryption | `test_token_encryption.py` | no issued token in a database dump or `kc.sh export`, a value copied to another user, clear text encrypted on use, a revoked token deleted (any other refusal keeps it, also a 401 without Scoutnet's error body), key rotation, no key, a short key (restarts Keycloak, reads and writes the database with `docker exec`) |
+| data freshness | `test_freshness.py` | refresh and offline tokens, silent auth, security levels, outage, its cap and backoff, timeout, rejected and missing key, removed member, `max_age`, token exchange, identity provider login, concurrent refreshes |
 | session | `test_session.py` | SSO cookie, logout, refresh token |
 | consent | `test_consent.py` | a client created like a human does (no `consentRequired`) asks on first login, remembers per user, decline gives `access_denied`; the client policy acts on creation only, so switching consent off sticks; built-ins untouched; `consent-audit.py` from the chart. `Browser` accepts consent by default (`browser.consent = None` to see the page) |
 | multi-account | `test_multi_account.py` | the one login of every service: single account silent, several accounts, the chooser and its remove mode, log out all, `kc_idp_hint`, guardian login scope, prompts and `login_hint`, bindings, signed out and expired accounts, `max_age`, a declined login, tampered and forged device cookie, consent, remember-me, the account list and leaving after a browser restart; includes the canary for the cookie-provider workaround (D30) |

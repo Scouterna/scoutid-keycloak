@@ -176,16 +176,6 @@ class Freshness(unittest.TestCase):
         self.assert_refused(b, t)
         self.assert_refused(b, t)
 
-    def test_expired_key_is_renewed_and_kept(self):
-        b, t = self.login()
-        mock("expire-tokens/forelder-a")
-        rename()
-        t = self.assert_fetches_on_refresh(b, t, age=61, expected=1)
-        self.assertEqual(t["id"]["given_name"], "Nyttnamn")
-        rename("Ännunyare")
-        t = self.assert_fetches_on_refresh(b, t, age=61, expected=1)
-        self.assertEqual(t["id"]["given_name"], "Ännunyare", "the renewed key was stored")
-
     def test_without_a_key_refresh_works_only_within_the_window(self):
         b, t = self.login(remember=False)
         self.assertLessEqual(t["refresh_expires_in"], 3600, "the session lasts the freshness window")
