@@ -50,9 +50,9 @@ re-fetches regardless of the interval.
 
 | Level | Default client scope | Freshness | Client session | For |
 |---|---|---|---|---|
-| `low` | `scoutid-level-low` | 24 h *(proposal)* | long, the service's choice | public, no secrets, can't refresh itself |
+| `low` | `scoutid-level-low` | 24 h | long, the service's choice | public, no secrets, can't refresh itself |
 | `standard` | none | 60 min | follows the ScoutID login | most member services |
-| `high` | `scoutid-level-high` | 15 min *(proposal)* | short (e.g. 8 h max) and recent login required (`max_age`) | admin tools, anything that changes data |
+| `high` | `scoutid-level-high` | 15 min | short (e.g. 8 h max) and recent login required (`max_age`) | admin tools, anything that changes data |
 
 The level is a client scope because the admin console can set it (client → Client
 scopes), unlike a client attribute. With both scopes, `high` wins. The minutes are
@@ -88,14 +88,14 @@ Keycloak's internals.
 - Concurrent refreshes of one user share one fetch (per Keycloak node).
 - Each Scoutnet request gets 3 seconds for its whole answer, and concurrent waiters no longer.
 - **No answer** (timeout, 5xx, 429): the stored data is used, up to a hard cap on its age, set
-  per level by the realm attributes `scoutid.freshness.<level>.cap.minutes`. The defaults can be
-  changed by the maintainer: `standard` 24 h, `low` 7 days, `high` none (a high level service fails as
+  per level by the realm attributes `scoutid.freshness.<level>.cap.minutes`: `standard` 24 h, `low` 7 days, `high` none (a high level service fails as
   soon as fresh data is due and cannot be fetched). The user is then not asked about again for
   2 minutes, and a node runs at most 8 such fetches at once.
-- **Refused** (the key, or any request with a 4xx other than 429, after trying to renew the key):
-  no token is issued from the stored data. The stored key is deleted only if it is revoked (renewing it is
-  answered 401 or 403). It is encrypted in the database (provider README, "Stored Scoutnet tokens"); without the
-  encryption key none is stored or used.
+- **Refused** (the key, or any request with a 4xx other than 429):
+  no token is issued from the stored data. The stored key is deleted only if Scoutnet says it is dead (401 with
+  its JSON error body, `{"err": "..."}`, except the one saying that no token arrived); it is never renewed.
+  It is encrypted in the database (provider README, "Stored Scoutnet tokens"); without the encryption key
+  none is stored or used.
 - Every refusal of a refresh is `invalid_grant`: no stored key, a refused key, a removed member,
   and data past the cap. A service should then end its local session. At login and silent
   authentication the same cases give the password form, or `login_required` with `prompt=none`.
@@ -132,9 +132,7 @@ needs `offline_access` (S6); refreshing then still requires the user to have tic
 
 ## Open
 
-- Exact numbers for `low` and `high`, and the offline limits (30 days idle, 60 days
-  max are set).
-- The status Scoutnet really returns for a revoked or expired key: 401/403 is assumed
-  (and any 4xx except 429 when renewing it).
-- Whether the outage caps above are right.
+- The offline limits (30 days idle, 60 days max are set).
+- What Scoutnet answers for a key the member revoked on the profile page: 401 with the error body is
+  assumed, as measured for replaced and expired keys (`e2e/scoutnet-check.py --revocation`, by hand).
 - The login page should say what "remember me" does (S4).
