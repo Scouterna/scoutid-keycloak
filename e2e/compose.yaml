@@ -71,6 +71,9 @@ services:
       SCOUTNET_BASE_URL: http://mock-scoutnet:8080
       # Signs the device cookie of the multi-account flows. Test value; the chart reads it from a Secret.
       SCOUTID_DEVICE_COOKIE_SECRET: e2e-device-cookie-secret-not-for-production-0123456789
+      # Encrypts the stored Scoutnet tokens. Test value; the token tests restart Keycloak with others.
+      SCOUTID_TOKEN_KEY: ${E2E_TOKEN_KEY-e2e-token-key-not-for-production-0123456789}
+      SCOUTID_TOKEN_KEY_PREVIOUS: ${E2E_TOKEN_KEY_PREVIOUS-}
     ports:
       - "127.0.0.1:${KEYCLOAK_PORT:-8280}:8080"
     healthcheck:
