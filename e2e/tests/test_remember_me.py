@@ -31,6 +31,13 @@ class RememberMe(unittest.TestCase):
         Browser().login_tokens(A, remember=False)
         self.assertEqual(persistent_tokens(), 0)
 
+    def test_scoutnet_is_told_which_deployment_asks(self):
+        """SCOUTID_DEPLOYMENT_NAME (compose.yaml): another app id than production's, so neither replaces the other."""
+        Browser().login_tokens(A, remember=True)
+        Browser().login_tokens(A, remember=False)
+        self.assertEqual([(login["appId"], login["appName"]) for login in mock("state")["logins"]],
+                         [("scoutid-keycloak-e2e-scoutid", "ScoutID (e2e)"), (None, "ScoutID (e2e)")])
+
     def test_cookie_reauth_within_interval_does_not_ask_scoutnet(self):
         b = Browser()
         b.login_tokens(A, remember=True)

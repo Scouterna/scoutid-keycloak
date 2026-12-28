@@ -69,6 +69,8 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       SCOUTNET_BASE_URL: http://mock-scoutnet:8080
+      # Not production, so its tokens are issued under an app id of its own.
+      SCOUTID_DEPLOYMENT_NAME: e2e
       # Signs the device cookie of the multi-account flows. Test value; the chart reads it from a Secret.
       SCOUTID_DEVICE_COOKIE_SECRET: e2e-device-cookie-secret-not-for-production-0123456789
       # Encrypts the stored Scoutnet tokens. Test value; the token tests restart Keycloak with others.

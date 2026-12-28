@@ -72,7 +72,7 @@ One file per area under `tests/`:
 |---|---|---|
 | login | `test_login.py` | password login by member number, personnummer, email; wrong password, unknown user, non-member, Scoutnet outage refused |
 | claims | `test_claims.py` | ID token, access token and userinfo claims, memberships, no personnummer in tokens; `sub` for a client with only profile and email |
-| remember-me | `test_remember_me.py` | stored persistent token, cookie re-auth, profile refresh from Scoutnet, revoked token falls back to the password form, outage keeps the stored data |
+| remember-me | `test_remember_me.py` | stored persistent token, the deployment's app id and name, cookie re-auth, profile refresh from Scoutnet, revoked token falls back to the password form, outage keeps the stored data |
 | token encryption | `test_token_encryption.py` | no issued token in a database dump or `kc.sh export`, a value copied to another user, clear text encrypted on use, a revoked token deleted (any other refusal keeps it, also a 401 without Scoutnet's error body), key rotation, no key, a short key (restarts Keycloak, reads and writes the database with `docker exec`) |
 | data freshness | `test_freshness.py` | refresh and offline tokens, silent auth, security levels, outage, its cap and backoff, timeout, rejected and missing key, removed member, `max_age`, token exchange, identity provider login, concurrent refreshes |
 | session | `test_session.py` | SSO cookie, logout, refresh token |

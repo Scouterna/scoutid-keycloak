@@ -23,6 +23,7 @@ let outage = false; // profile and roles answer this status (503 by default)
 let delayMs = 0; // profile and roles answer this late
 const tokens = new Map(); // token -> { key, userAgent, appId, expires (null: never) }
 let issued = []; // every token handed out since the last reset, also those no longer valid
+let logins = []; // what each successful authenticate since the last reset sent
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Non-ASCII as \uXXXX, like PHP.
@@ -136,6 +137,7 @@ function state() {
     outage,
     delayMs,
     profileFetches,
+    logins,
     people: Object.entries(P).map(([key, p]) => ({
       key, first: p.first, last: p.last, member: p.member, memberNo: p.memberNo, pnr: p.pnr, email: p.email,
       persistentTokens: [...tokens.values()].filter((t) => t.key === key && !t.expires).length,
@@ -163,7 +165,7 @@ async function admin(req, res, path) {
   } else if (path === '/admin/outage') { outage = body.enabled ? Number(body.status) || 503 : false; }
   else if (path === '/admin/delay') { delayMs = Number(body.ms) || 0; }
   else if ((m = /^\/admin\/rename\/([\w-]+)$/.exec(path)) && P[m[1]]) { P[m[1]].first = String(body.first); P[m[1]].last = String(body.last); }
-  else if (path === '/admin/reset') { P = people(); tokens.clear(); issued = []; outage = false; delayMs = 0; profileFetches = 0; }
+  else if (path === '/admin/reset') { P = people(); tokens.clear(); issued = []; logins = []; outage = false; delayMs = 0; profileFetches = 0; }
   else return send(res, 404, { err: 'unknown admin action or bad input' });
   log('admin:', path);
   send(res, 200, state());
@@ -188,6 +190,7 @@ http.createServer(async (req, res) => {
         return replay(res, 'authenticate_wrong_password');
       }
       const token = login(key, req.headers['user-agent'], b.app_id);
+      logins.push({ key, appId: b.app_id || null, appName: b.app_name || null });
       p.lastLogin = new Date().toISOString().slice(0, 19).replace('T', ' ');
       log('authenticate OK', key, b.app_id ? `(persistent, app_id=${b.app_id})` : '(short-lived)');
       return send(res, 200, authentication(p, token));
