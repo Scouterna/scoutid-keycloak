@@ -28,7 +28,7 @@ login, are built on this foundation.
   and a hand-started Keycloak, so they never run in CI.
 - The Keycloak version differs between the image, the provider's compile
   dependency and the chart's `appVersion`.
-- No Renovate or Dependabot.
+- No dependency bot yet. Dependabot is the choice: Scouterna uses it already.
 - Releases are rehearsed by hand: the image tag is set on staging, staging is
   started and checked, then prod gets the same tag and staging is stopped again.
   Dev follows `latest`.
@@ -36,14 +36,14 @@ login, are built on this foundation.
 ## Target pipeline
 
 ```
-Renovate PR (Keycloak, provider, theme, keycloak-config-cli; related versions grouped)
+Dependabot PR (Keycloak and base images; our provider and theme jars by bump-components.yml)
  → build candidate image (tag cand-<sha>; never latest)
  → e2e fresh:   candidate + Postgres + mock Scoutnet + fake BankID + chart realm config
                 → HTTP e2e suite + short browser smoke test
  → e2e upgrade: previous release image with data → candidate on the same database
                 → users, credentials, stored Scoutnet tokens and sessions survive;
                   re-running the realm config is a no-op
- → patch: auto-merge | minor/major: approval PR with overview (T3)
+ → patch: auto-merge after 3 days | minor/major: approval PR with overview (T3)
  → merge: release image, latest moves (dev follows)
  → bot PR to infra: rehearse on staging, then a second PR moves prod (human merge)
 ```
@@ -57,7 +57,7 @@ artifact (jar or chart) built into a candidate image.
 |---|---|---|
 | 0 | PR CI (build + unit tests) in provider and theme; align the Keycloak version across image, provider and chart | ½ day |
 | 1 | `e2e/` in this repo: compose environment (T5), mock Scoutnet, fake BankID, test clients overlay, HTTP e2e suite for today's behaviour (password login, claims, cookie re-auth with stored token, profile sync); runs on every PR and before `latest` moves | 2–3 days |
-| 2 | Dockerfile build args for candidate jars; reusable workflow for provider/theme/chart PRs; Renovate with the T3 policy and the approval overview | 1–2 days |
+| 2 | Dockerfile build args for candidate jars; reusable workflow for provider/theme/chart PRs; Dependabot with the T3 policy and the approval overview (`ci/dependabot` branches) | 1–2 days |
 | 3 | Upgrade test from the previous release (`e2e/run.sh upgrade`); browser smoke test (`e2e/run.sh smoke`); both wired into `e2e.yml`. Built on `test/upgrade-and-smoke` | 2–3 days |
 | 4 | Recorded Scoutnet answers for the mock, and a check of them with test accounts (`scoutnet-check.py`). Built on `test/external-scoutnet` | 1 day |
 | 5 | Staging rehearsal and prod promotion PRs to infra | 1–2 days |
@@ -112,6 +112,8 @@ theme) are the earlier design references.
 
 ## Open questions
 
+- Provider, theme and chart PRs from Dependabot are reviewed as usual (no auto-merge there). Should
+  patch updates of their dependencies merge by the T3 rule too?
 - Who may approve minor/major upgrades, and in which channel should the approval
   overview appear?
 - Should promotion to staging be automatic after merge, with prod staying a human

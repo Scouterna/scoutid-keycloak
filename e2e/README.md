@@ -57,7 +57,7 @@ Options (environment): `SCOUTID_HELM_DIR` (default `../scoutid-keycloak-helm`; p
 test a chart change), `PROVIDER_JAR` / `THEME_JAR` (build the image with a locally built jar instead of the
 released one; not with `SCOUTID_IMAGE`), `SCOUTID_IMAGE` (test an existing image instead of building),
 `KEEP=1` (leave a full run's environment up), `KEYCLOAK_PORT` (8280), `SCOUTNET_PORT` (8291), and
-`KEYCLOAK_TAG`, `SCOUTNET_PROVIDER_VERSION`, `SCOUTID_THEME_VERSION` as Dockerfile build args. On failure the
+`SCOUTNET_PROVIDER_VERSION`, `SCOUTID_THEME_VERSION` as Dockerfile build args. On failure the
 container logs are in `e2e/logs/`.
 
 Mock Scoutnet's answers are built from recordings of the real one (see below). Its admin endpoints (`GET /admin/state`, `POST /admin/rename/<key>`, `revoke-tokens/<key>`,
