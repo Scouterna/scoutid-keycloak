@@ -93,7 +93,9 @@ Keycloak's internals.
   soon as fresh data is due and cannot be fetched). The user is then not asked about again for
   2 minutes, and a node runs at most 8 such fetches at once.
 - **Refused** (the key, or any request with a 4xx other than 429, after trying to renew the key):
-  nothing stored is deleted, but no token is issued from it.
+  no token is issued from the stored data. The stored key is deleted only if it is revoked (renewing it is
+  answered 401 or 403). It is encrypted in the database (provider README, "Stored Scoutnet tokens"); without the
+  encryption key none is stored or used.
 - Every refusal of a refresh is `invalid_grant`: no stored key, a refused key, a removed member,
   and data past the cap. A service should then end its local session. At login and silent
   authentication the same cases give the password form, or `login_required` with `prompt=none`.

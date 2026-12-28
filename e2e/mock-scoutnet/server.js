@@ -12,6 +12,7 @@ let profileFetches = 0; // calls of /api/get/profile since the last reset
 let outage = false; // profile, roles and token refresh answer this status (503 by default)
 let delayMs = 0; // profile, roles and token refresh answer this late
 const tokens = new Map(); // token -> { key, persistent, appId, expires }
+let issued = []; // every token handed out since the last reset, also those no longer valid
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const send = (res, code, body) => {
@@ -38,6 +39,7 @@ function findByUsername(u) {
 function issueToken(key, appId) {
   const token = crypto.randomBytes(24).toString('hex');
   tokens.set(token, { key, appId: appId || null, persistent: !!appId, expires: Date.now() + TOKEN_TTL_MS });
+  issued.push(token);
   return token;
 }
 function tokenOwner(req) {
@@ -115,6 +117,8 @@ async function admin(req, res, path) {
   const body = await readBody(req);
   if (path === '/admin/state') return send(res, 200, state());
   if (req.method !== 'POST') return send(res, 405, { err: 'POST required' });
+  // The tests search Keycloak's database and exports for these.
+  if (path === '/admin/issued-tokens') return send(res, 200, issued);
   let m;
   if ((m = /^\/admin\/make-member\/([\w-]+)$/.exec(path)) && P[m[1]]) { P[m[1]].member = true; }
   else if ((m = /^\/admin\/remove-member\/([\w-]+)$/.exec(path)) && P[m[1]]) { P[m[1]].member = false; }
@@ -126,7 +130,7 @@ async function admin(req, res, path) {
   } else if (path === '/admin/outage') { outage = body.enabled ? Number(body.status) || 503 : false; }
   else if (path === '/admin/delay') { delayMs = Number(body.ms) || 0; }
   else if ((m = /^\/admin\/rename\/([\w-]+)$/.exec(path)) && P[m[1]]) { P[m[1]].first = String(body.first); P[m[1]].last = String(body.last); }
-  else if (path === '/admin/reset') { P = people(); tokens.clear(); outage = false; delayMs = 0; profileFetches = 0; }
+  else if (path === '/admin/reset') { P = people(); tokens.clear(); issued = []; outage = false; delayMs = 0; profileFetches = 0; }
   else return send(res, 404, { err: 'unknown admin action or bad input' });
   log('admin:', path);
   send(res, 200, state());

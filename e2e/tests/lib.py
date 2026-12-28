@@ -4,7 +4,7 @@ A `Browser` is one cookie jar following the OIDC authorization code flow (PKCE) 
 the real login pages. The ScoutID theme renders pages with JavaScript, so a page is read
 from the `kcContext` that Keycloak's FreeMarker template embeds in the HTML.
 """
-import base64, hashlib, http.cookiejar, json, os, re, secrets, time
+import base64, hashlib, http.cookiejar, json, os, re, secrets, subprocess, time
 import urllib.error, urllib.parse, urllib.request
 
 KC = f"http://localhost:{os.environ.get('KEYCLOAK_PORT', '8280')}"
@@ -19,6 +19,8 @@ REDIRECT = f"{REDIRECT_BASE}callback"
 OIDC = f"{KC}/realms/{REALM}/protocol/openid-connect"
 
 CONSENT_PAGE = "login-oauth-grant.ftl"
+# The compose project of the stack under test (run.sh leaves the name in compose.yaml unless overridden).
+PROJECT = os.environ.get("COMPOSE_PROJECT_NAME") or "scoutid-e2e"
 
 # Fixture people, see mock-scoutnet/fixtures.js. key -> (member number, personnummer, password)
 A = ("forelder-a", "9100001", "190001010001", "losenA")
@@ -222,3 +224,53 @@ def reset_world(*usernames):
         user = kc_user(name)
         if user:
             kc_admin(f"users/{user['id']}", "DELETE")
+
+
+def docker(*args, **kw):
+    """Run a docker command and return its output; the output is in the error if it fails."""
+    r = subprocess.run(["docker", *args], text=True, **{"stdout": subprocess.PIPE, "stderr": subprocess.PIPE} | kw)
+    assert r.returncode == 0, f"docker {' '.join(args[:3])} ...: {(r.stdout + (r.stderr or ""))[-3000:]}"
+    return r.stdout
+
+
+def container(service, running=True):
+    cid = docker("ps", "-q" if running else "-aq", "--filter", f"label=com.docker.compose.project={PROJECT}",
+                 "--filter", f"label=com.docker.compose.service={service}").strip()
+    assert cid, f"no {service} container in compose project {PROJECT}"
+    return cid
+
+
+def keycloak_logs():
+    """Both streams: Keycloak writes a failed start to stderr."""
+    return docker("logs", container("keycloak", running=False), stderr=subprocess.STDOUT)
+
+
+def sql(query):
+    """Run SQL in Keycloak's database; returns the output lines, columns separated by |."""
+    return docker("exec", container("postgres"), "psql", "-U", "keycloak", "-d", "keycloak",
+                  "-v", "ON_ERROR_STOP=1", "-tAc", query).splitlines()
+
+
+def stored_tokens(username):
+    """The secret values of the user's stored Scoutnet token credentials, as they are in the database."""
+    return sql("SELECT c.secret_data FROM credential c JOIN user_entity u ON u.id = c.user_id "
+               f"WHERE u.username = '{username}' AND c.type = 'scoutnet-token'")
+
+
+def set_stored_token(username, value):
+    """Overwrite the user's stored token in the database, as somebody with write access to it could."""
+    sql(f"UPDATE credential SET secret_data = '{value}' WHERE type = 'scoutnet-token' "
+        f"AND user_id IN (SELECT id FROM user_entity WHERE username = '{username}')")
+    kc_admin("clear-user-cache", "POST")
+
+
+def restart_keycloak(**env):
+    """Recreate the Keycloak container, on the same database, with compose variables from `env`
+    (E2E_TOKEN_KEY, E2E_TOKEN_KEY_PREVIOUS); those not given get their defaults from compose.yaml."""
+    info = json.loads(docker("inspect", container("keycloak", running=False)))[0]   # it may not have started
+    files = info["Config"]["Labels"]["com.docker.compose.project.config_files"].split(",")
+    env = dict(os.environ, SCOUTID_IMAGE=info["Config"]["Image"], SCOUTID_HELM_DIR=".", **env)
+    dev_jars = {"/opt/scoutid-dev/provider.jar": "DEV_PROVIDER_JAR", "/opt/scoutid-dev/theme.jar": "DEV_THEME_JAR"}
+    env.update({dev_jars[m["Destination"]]: m["Source"] for m in info["Mounts"] if m["Destination"] in dev_jars})
+    docker("compose", "-p", PROJECT, *[a for f in files for a in ("-f", f)],
+           "up", "-d", "--wait", "--no-deps", "keycloak", env=env)

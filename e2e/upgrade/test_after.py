@@ -1,7 +1,7 @@
 """Upgrade test, step 2: on the candidate image and the same database, the state is intact."""
 import json, unittest
 
-from tests.lib import A, D, OIDC, Browser, kc_admin, kc_user, mock, set_user_attribute
+from tests.lib import A, D, OIDC, Browser, kc_admin, kc_user, mock, set_user_attribute, stored_tokens
 
 from .common import BANKID_USER, browser_with, load, realm_export, save, snapshot
 
@@ -46,6 +46,9 @@ class Survives(unittest.TestCase):
         kind, _ = hinted(browser, A)
         self.assertEqual(kind, "callback")
         self.assertEqual(mock("state")["profileFetches"], fetches + 1)
+        # a release before token encryption stored it in clear text: reading it encrypted it
+        [value] = stored_tokens(f"{A[1]}@scoutnet")
+        self.assertTrue(value.startswith("v1."), "the stored token is encrypted")
 
     def test_a_session_without_remember_me(self):
         """It lasts 60 minutes from now on. A release that did not record when a password login fetched the data
