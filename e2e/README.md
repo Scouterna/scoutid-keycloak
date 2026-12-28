@@ -78,6 +78,7 @@ One file per area under `tests/`:
 | consent | `test_consent.py` | new services ask once per user, declining, switching consent off and on, which clients the policy covers, `consent-audit.py` from the chart. `Browser` accepts consent by default (`browser.consent = None` to see the page) |
 | platform | `test_platform.py` | the one login flow, the guardian scope, the version endpoint, no token exchange |
 | Keycloak quirks | `test_quirks.py` | behaviour of Keycloak that ScoutID relies on, one named test each: read its docstring when one fails after an upgrade |
+| demo | `test_demo.py` | the demo service changes a Keycloak and mock Scoutnet on this machine only (no stack needed) |
 | mock Scoutnet | `test_scoutnet_mock.py` | `scoutnet-check.py` against the mock, so it answers as the recordings say |
 
 ## Browser smoke test

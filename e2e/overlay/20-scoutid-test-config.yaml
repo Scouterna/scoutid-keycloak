@@ -59,6 +59,7 @@ clients:
       - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
     attributes:
       pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
     defaultClientScopes:
       - basic
       - profile
@@ -76,6 +77,7 @@ clients:
       - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
     attributes:
       pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
     defaultClientScopes:
       - basic
       - profile
