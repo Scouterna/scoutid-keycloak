@@ -28,7 +28,7 @@
 #   FROM_CHART_DIR     use this chart checkout instead of cloning FROM_CHART_REF
 #   PREVIOUS_IMAGE     the image `upgrade` starts from (default ghcr.io/scouterna/scoutid-keycloak:FROM_TAG)
 #   KEEP=1             leave the environment running after a full run
-#   KEYCLOAK_TAG, SCOUTNET_PROVIDER_VERSION, SCOUTID_THEME_VERSION   passed to the image build
+#   SCOUTNET_PROVIDER_VERSION, SCOUTID_THEME_VERSION   passed to the image build
 set -euo pipefail
 
 E2E="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -133,7 +133,7 @@ if [ -z "${SCOUTID_IMAGE:-}" ]; then
   export SCOUTID_IMAGE="scoutid-keycloak:e2e${COMPOSE_PROJECT_NAME:+-$COMPOSE_PROJECT_NAME}"
   [ "$cmd" != dev-up ] || SCOUTID_IMAGE+=-dev
   args=()
-  for v in KEYCLOAK_TAG SCOUTNET_PROVIDER_VERSION SCOUTID_THEME_VERSION; do
+  for v in SCOUTNET_PROVIDER_VERSION SCOUTID_THEME_VERSION; do
     [ -z "${!v:-}" ] || args+=(--build-arg "$v=${!v}")
   done
   clean_candidates

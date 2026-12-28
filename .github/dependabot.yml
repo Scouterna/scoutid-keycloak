@@ -1,0 +1,51 @@
+# Update pull requests (decision T3 in docs/test-and-release-plan.md): every PR builds the
+# candidate image and runs the e2e suite. A patch update of an image is merged automatically after
+# a hold, once the required checks are green (.github/workflows/dependabot-held.yml); a minor or
+# major update gets an overview comment and waits for a human.
+#
+# The version of our own provider and theme jars is not a Dependabot dependency (they are release
+# assets); .github/workflows/bump-components.yml opens those PRs.
+
+version: 2
+updates:
+  # docker/Dockerfile: Keycloak, the Maven build image and the UBI base image. Checked daily (on
+  # weekdays): a Keycloak patch release is usually a security fix. No cooldown, which would hide the
+  # PR: it opens at once, a person can merge it, and only the automatic merge is held
+  # (.github/scripts/hold-until.sh). No groups: a new version gets a PR of its own, and so a new hold.
+  - package-ecosystem: "docker"
+    directory: "/docker"
+    schedule:
+      interval: "daily"
+    commit-message:
+      prefix: "build(deps)"
+
+  # e2e environment: Postgres, keycloak-config-cli (its tag ends in the Keycloak major, which
+  # Dependabot does not know: check it when a major Keycloak PR comes), the mock Scoutnet's node image.
+  - package-ecosystem: "docker-compose"
+    directory: "/e2e"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: "test(deps)"
+  - package-ecosystem: "docker"
+    directory: "/e2e/mock-scoutnet"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: "test(deps)"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,0 +1,77 @@
+name: Bump components
+
+# Our provider and theme jars are release assets of their own repos, which Dependabot cannot follow.
+# Daily (and on demand) this opens one PR per component that has a newer release than the
+# ARG in docker/Dockerfile, with the same patch / minor-major policy as Dependabot's image PRs. The
+# daily run also merges a patch bump once its hold has passed.
+#
+# The PRs are opened with a GitHub App token, not GITHUB_TOKEN: pull requests created with
+# GITHUB_TOKEN do not trigger workflows, so build-image.yml (and the e2e suite in it) would never run.
+# Setup (organization admin): see "Dependency updates" in the README.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bump-components
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # For GITHUB_TOKEN, which only approves patch bumps; everything else uses the App token.
+    permissions:
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: provider
+            arg: SCOUTNET_PROVIDER_VERSION
+            repo: Scouterna/scoutid-keycloak-provider
+            asset: keycloak-scoutnet-authenticator-@VERSION@.jar
+          - name: theme
+            arg: SCOUTID_THEME_VERSION
+            repo: Scouterna/scoutid-keycloak-theme
+            asset: keycloak-theme-for-kc-all-other-versions.jar
+    steps:
+      - name: Check that the GitHub App is configured
+        env:
+          CLIENT_ID: ${{ secrets.SCOUTID_BOT_CLIENT_ID }}
+          PRIVATE_KEY: ${{ secrets.SCOUTID_BOT_PRIVATE_KEY }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$PRIVATE_KEY" ]; then
+            echo "::error::Secrets SCOUTID_BOT_CLIENT_ID and SCOUTID_BOT_PRIVATE_KEY are not set. The bump PRs need a GitHub App token so that the e2e checks run on them; see 'Dependency updates' in the README." >&2
+            exit 1
+          fi
+
+      - name: Create the GitHub App token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.SCOUTID_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.SCOUTID_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Bump ${{ matrix.name }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          # The App opens the PR and so cannot approve it.
+          APPROVE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ github.event.repository.default_branch }}
+          ARG: ${{ matrix.arg }}
+          SOURCE: ${{ matrix.repo }}
+          ASSET: ${{ matrix.asset }}
+          NAME: ${{ matrix.name }}
+        run: .github/scripts/bump-component.sh "$ARG" "$SOURCE" "$NAME" "$ASSET"

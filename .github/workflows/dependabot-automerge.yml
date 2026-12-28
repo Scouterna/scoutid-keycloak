@@ -1,0 +1,73 @@
+name: Dependabot updates
+
+# Decision T3 (docs/test-and-release-plan.md) for image updates made by Dependabot:
+# - patch: marked here; dependabot-held.yml approves it and enables auto-merge after the hold, and
+#   GitHub merges once every required check (build, e2e) has passed
+# - minor or major: one overview comment (upstream notes, what to read, link to the checks) and
+#   a human approval
+# Updates of GitHub Actions and everything else are reviewed as usual.
+#
+# This workflow never enables auto-merge: a merge enabled with GITHUB_TOKEN starts no push
+# workflows, so no image would be built, and this way the App key stays out of Dependabot's pull
+# requests. (A merge by a person does start them.)
+#
+# The scripts come from the base branch, never from the pull request, which could change them. If
+# anyone but Dependabot pushes to the pull request, auto-merge is switched off and it is not merged
+# automatically.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  triage:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    # A Dependabot pull_request run has a read-only token unless the workflow asks for more.
+    permissions:
+      contents: write        # disable auto-merge
+      pull-requests: write   # disable auto-merge, comment
+    steps:
+      - name: Checkout the base branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Stop if someone other than Dependabot pushed
+        id: author
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          # Who pushed or reopened. A commit's author is only what the commit claims.
+          SENDER: ${{ github.event.sender.login }}
+        run: |
+          others=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER/commits" --paginate \
+            --jq '.[] | select(.author.login != "dependabot[bot]") | .sha')
+          if [ -n "$others" ] || [ "$SENDER" != "dependabot[bot]" ]; then
+            echo "::warning::PR #$PR_NUMBER was changed by someone other than Dependabot. Auto-merge is switched off; review and merge by hand."
+            gh pr merge "$PR_NUMBER" --disable-auto || true
+            # Takes back the mark that dependabot-held.yml looks for.
+            printf '%s\n' '<!-- scoutid-patch-hold off -->' 'Changed by someone other than Dependabot: not merged automatically.' |
+              .github/scripts/comment.sh "$PR_NUMBER" '<!-- scoutid-patch-hold'
+            echo "human=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch Dependabot metadata
+        if: steps.author.outputs.human != 'true'
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Mark a patch update, explain a minor or major one
+        if: steps.author.outputs.human != 'true'
+        env:
+          UPDATES: ${{ steps.meta.outputs.updated-dependencies-json }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: .github/scripts/dependabot-update.sh "$PR_NUMBER" "$HEAD_SHA"
