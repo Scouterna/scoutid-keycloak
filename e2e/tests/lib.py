@@ -4,7 +4,7 @@ A `Browser` is one cookie jar following the OIDC authorization code flow (PKCE) 
 the real login pages. The ScoutID theme renders pages with JavaScript, so a page is read
 from the `kcContext` that Keycloak's FreeMarker template embeds in the HTML.
 """
-import base64, hashlib, http.cookiejar, json, os, re, secrets, subprocess, time
+import base64, copy, hashlib, http.cookiejar, json, os, re, secrets, subprocess, time
 import urllib.error, urllib.parse, urllib.request
 
 KC = f"http://localhost:{os.environ.get('KEYCLOAK_PORT', '8280')}"
@@ -24,7 +24,13 @@ PROJECT = os.environ.get("COMPOSE_PROJECT_NAME") or "scoutid-e2e"
 
 # Fixture people, see mock-scoutnet/fixtures.js. key -> (member number, personnummer, password)
 A = ("forelder-a", "9100001", "190001010001", "losenA")
+B = ("forelder-b", "9100002", "190001020002", "losenB")
 D = ("ledare-d", "9100004", "190001040004", "losenD")
+
+# Test clients of the overlay.
+SERVICE, OTHER, CONSENT = "e2e-client", "e2e-other-client", "e2e-consent-client"
+BARE = "e2e-profile-email-client"  # only the profile and email scopes, so it may ask for no others
+BARE_SCOPE = {"scope": "openid profile email"}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -274,3 +280,84 @@ def restart_keycloak(**env):
     env.update({dev_jars[m["Destination"]]: m["Source"] for m in info["Mounts"] if m["Destination"] in dev_jars})
     docker("compose", "-p", PROJECT, *[a for f in files for a in ("-f", f)],
            "up", "-d", "--wait", "--no-deps", "keycloak", env=env)
+
+
+# Several accounts in one browser.
+
+
+def live_sessions(who):
+    """Number of Keycloak sessions the user has (admin API)."""
+    user = kc_user(f"{who[1]}@scoutnet")
+    return len(kc_admin(f"users/{user['id']}/sessions")) if user else 0
+
+
+def account(page, who):
+    """The chooser's card of `who`, by its key (the user id): a signed out card has no member number."""
+    return next(a for a in page.kc["accounts"] if a["key"] == kc_user(f"{who[1]}@scoutnet")["id"])
+
+
+def member_no(card):
+    return kc_admin(f"users/{card['key']}")["attributes"]["scoutnet_member_no"][0]
+
+
+def copy_cookies(source, *names):
+    """A new browser holding only these cookies of `source`."""
+    b = Browser(SERVICE)
+    for c in source.jar:
+        if c.name in names:
+            b.jar.set_cookie(copy.copy(c))
+    return b
+
+
+def password(b, page, who, remember=False):
+    form = {"username": who[1], "password": who[3]}
+    if remember:
+        form["rememberMe"] = "on"
+    return b.submit(page, form)
+
+
+def log_in(b, who, client, remember=False, **authorize_args):
+    """Add `who` to the browser by the password form, through the chooser's "add" action if it is shown first."""
+    b.client = client
+    authorize_args.setdefault("prompt", "select_account")
+    kind, page = b.authorize(**authorize_args)
+    if kind == "page" and page.id == "account-chooser.ftl":
+        kind, page = b.submit(page, {"action": "add"})
+    assert kind == "page" and page.id == "login.ftl", (kind, getattr(page, "id", page))
+    return password(b, page, who, remember)
+
+
+def who_gets_in(b, client, **authorize_args):
+    """The member number a silent login (prompt=none) to `client` ends in; fails if anything is shown."""
+    b.client = client
+    authorize_args.setdefault("prompt", "none")
+    kind, params = b.authorize(**(BARE_SCOPE if client == BARE else {}), **authorize_args)
+    assert kind == "callback" and "code" in params, (client, kind, getattr(params, "id", params))
+    return b.tokens(params)["id"]["scoutnet_member_no"]
+
+
+def nos(page):
+    """The member numbers of the accounts the chooser shows."""
+    return sorted(member_no(a) for a in page.kc["accounts"])
+
+
+def logout_page(b):
+    """Keycloak's logout confirmation, shown for a logout without id_token_hint."""
+    q = urllib.parse.urlencode({"client_id": b.client})
+    kind, page = b.follow(f"{OIDC}/logout?{q}")
+    assert kind == "page" and page.id == "logout-confirm.ftl", (kind, getattr(page, "id", page))
+    return page
+
+
+def confirm_logout(b, page):
+    action = urllib.parse.urljoin(KC, page.kc["url"]["logoutConfirmAction"].replace("&amp;", "&"))
+    return b.follow(action, data={"session_code": page.kc["logoutConfirm"]["code"], "confirmLogout": "on"}, stop=REDIRECT_BASE)
+
+
+def sub_of(b, params):
+    return b.tokens(params)["id"]["sub"]
+
+
+def end_sessions(who):
+    for s in kc_admin(f"users/{kc_user(f'{who[1]}@scoutnet')['id']}/sessions"):
+        kc_admin(f"sessions/{s['id']}", "DELETE")

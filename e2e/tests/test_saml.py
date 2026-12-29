@@ -1,10 +1,10 @@
 """SAML services use the same ScoutID login as OIDC ones: IsPassive counts as prompt=none, ForceAuthn as
 prompt=login and a Subject NameID as login_hint."""
-import base64, html, re, time, unittest, urllib.parse, uuid, zlib
+import base64, time, unittest, urllib.parse, uuid, zlib
 import xml.etree.ElementTree as ET
 
-from .lib import A, KC, REDIRECT_BASE, Browser, reset_world
-from .test_multi_account import B, SERVICE, account, end_sessions, live_sessions, log_in, member_no, password
+from .lib import (A, B, KC, REDIRECT_BASE, SERVICE, Browser, account, end_sessions, live_sessions, log_in, member_no,
+                  password, reset_world)
 
 SAML = "e2e-saml-client"
 ACS = f"{REDIRECT_BASE}saml"
@@ -27,10 +27,9 @@ def authn_request(passive=False, force=False, hint=None):
 
 def answer(kind, page):
     """('saml', (status codes, NameID)) for a response to the service, else ('page', Page)."""
-    found = kind == "page" and re.search(r'name="SAMLResponse"\s+value="([^"]+)"', page.body, re.I)
-    if not found:
+    if kind != "page" or page.id != "saml-post-form.ftl":
         return kind, page
-    root = ET.fromstring(base64.b64decode(html.unescape(found[1])))
+    root = ET.fromstring(base64.b64decode(page.kc["samlPost"]["SAMLResponse"]))
     codes = [c.get("Value").rsplit(":", 1)[1] for c in root.iter(f"{{{PROTOCOL}}}StatusCode")]
     name = root.find(f".//{{{ASSERTION}}}NameID")
     return "saml", (codes, None if name is None else name.text)

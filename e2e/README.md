@@ -25,8 +25,8 @@ To run a subset, give names of modules, classes or tests; each is matched as a s
 (`unittest -k`):
 
 ```bash
-e2e/run.sh test test_claims
-e2e/run.sh test test_login test_session
+e2e/run.sh test test_consent
+e2e/run.sh test test_member_login test_accounts
 ```
 
 The built image is tagged `scoutid-keycloak:e2e`, or `scoutid-keycloak:e2e-$COMPOSE_PROJECT_NAME` when that is
@@ -43,7 +43,7 @@ export PROVIDER_JAR=/path/to/provider.jar   # THEME_JAR and SCOUTID_HELM_DIR lik
 e2e/run.sh dev up                           # once; the jar and chart paths are fixed here
 # rebuild the jar, or edit the chart's scoutid-config/ or overlay/, then:
 e2e/run.sh dev reload                       # restart Keycloak; re-run config-cli if the realm config changed (about 1 min)
-e2e/run.sh test test_login
+e2e/run.sh test test_member_login
 e2e/run.sh down
 ```
 
@@ -70,16 +70,15 @@ One file per area under `tests/`:
 
 | Area | File | What |
 |---|---|---|
-| login | `test_login.py` | password login by member number, personnummer, email; wrong password, unknown user, non-member, Scoutnet outage refused |
-| claims | `test_claims.py` | ID token, access token and userinfo claims, memberships, no personnummer in tokens; `sub` for a client with only profile and email |
-| remember-me | `test_remember_me.py` | stored persistent token, the deployment's app id and name, cookie re-auth, profile refresh from Scoutnet, revoked token falls back to the password form, outage keeps the stored data |
-| token encryption | `test_token_encryption.py` | no issued token in a database dump or `kc.sh export`, a value copied to another user, clear text encrypted on use, a revoked token deleted (any other refusal keeps it, also a 401 without Scoutnet's error body), key rotation, no key, a short key (restarts Keycloak, reads and writes the database with `docker exec`) |
-| data freshness | `test_freshness.py` | refresh and offline tokens, silent auth, security levels, outage, its cap and backoff, timeout, rejected and missing key, removed member, `max_age`, token exchange, identity provider login, concurrent refreshes |
-| session | `test_session.py` | SSO cookie, logout, refresh token |
-| consent | `test_consent.py` | a client created like a human does (no `consentRequired`) asks on first login, remembers per user, decline gives `access_denied`; the client policy acts on creation only, so switching consent off sticks; built-ins untouched; `consent-audit.py` from the chart. `Browser` accepts consent by default (`browser.consent = None` to see the page) |
-| multi-account | `test_multi_account.py` | the one login of every service: single account silent, several accounts, the chooser and its remove mode, log out all, `kc_idp_hint`, guardian login scope, prompts and `login_hint`, bindings, signed out and expired accounts, `max_age`, a declined login, tampered and forged device cookie, consent, remember-me, the account list and leaving after a browser restart; includes the canary for the cookie-provider workaround (D30) |
+| members | `test_member_login.py` | login by member number, personnummer or email, what the services get (never the personnummer), refused logins, a service with only profile and email, single sign-on and logout, remember-me and without it, a token revoked in Scoutnet |
+| accounts | `test_accounts.py` | several members in one browser: the chooser, silent and hinted requests, removing and logging out, forged requests and cookies, signed out accounts, `prompt=login` and `max_age`, `kc_idp_hint` |
 | SAML | `test_saml.py` | the same login for SAML services: chooser, `IsPassive` (silent or `NoPassive`), `ForceAuthn`, a `Subject` hint, restarting a login (unsigned test client `e2e-saml-client`) |
-| fake BankID | `test_bankid_mock.py` | the fake IdP is registered and issues `personnummer` and an opaque `sub` |
+| freshness | `test_freshness.py` | how old the data in a token may be, per service class and with Scoutnet down, refused or slow; offline tokens, identity provider login |
+| token storage | `test_token_storage.py` | the stored Scoutnet token: encrypted and bound to its user, deleted only when Scoutnet revokes it, key rotation and missing keys (restarts Keycloak, reads and writes the database with `docker exec`) |
+| consent | `test_consent.py` | new services ask once per user, declining, switching consent off and on, which clients the policy covers, `consent-audit.py` from the chart. `Browser` accepts consent by default (`browser.consent = None` to see the page) |
+| platform | `test_platform.py` | the one login flow, the guardian scope, the version endpoint, no token exchange |
+| Keycloak quirks | `test_quirks.py` | behaviour of Keycloak that ScoutID relies on, one named test each: read its docstring when one fails after an upgrade |
+| mock Scoutnet | `test_scoutnet_mock.py` | `scoutnet-check.py` against the mock, so it answers as the recordings say |
 
 ## Browser smoke test
 

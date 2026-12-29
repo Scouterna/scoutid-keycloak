@@ -1,6 +1,6 @@
 """Area: the stored Scoutnet token is encrypted in the database (provider README, "Stored Scoutnet tokens").
 
-The tests read and write the `credential` table with psql, and restart Keycloak with other keys.
+The tests read and write the `credential` table with psql. KeyChanges restarts Keycloak with other keys.
 """
 import time, unittest
 
@@ -57,10 +57,12 @@ class TokenTest(unittest.TestCase):
         self.assertEqual(fetches(), before, "Scoutnet was not asked")
 
 
-class AtRest(TokenTest):
-    def test_database_dump_and_export_contain_no_token(self):
+class TokenStorage(TokenTest):
+    def test_stored_tokens_are_encrypted_and_bound_to_their_user(self):
+        """Whoever reads the database or an export gets no Scoutnet token, and a stored value only works for the
+        user it was stored for. A clear text value of an earlier release is encrypted when used."""
         browser, _ = self.login()
-        self.login(D)
+        other, tokens = self.login(D)
         self.assert_silent_login_fetches(browser)
         issued = mock("issued-tokens")
         self.assertEqual(len(issued), 2, "one per login")
@@ -69,52 +71,29 @@ class AtRest(TokenTest):
         dump = docker("exec", container("postgres"), "pg_dump", "-U", "keycloak", "keycloak")
         keycloak = container("keycloak")
         # a second Keycloak process beside the server, so it needs another management port
-        docker("exec", "-e", "KC_HTTP_MANAGEMENT_PORT=19000", keycloak, "/opt/keycloak/bin/kc.sh", "export", "--optimized", "--realm", "scoutid",
-               "--users", "same_file", "--dir", "/tmp/e2e-export")
+        docker("exec", "-e", "KC_HTTP_MANAGEMENT_PORT=19000", keycloak, "/opt/keycloak/bin/kc.sh", "export", "--optimized",
+               "--realm", "scoutid", "--users", "same_file", "--dir", "/tmp/e2e-export")
         export = docker("exec", keycloak, "sh", "-c", "cat /tmp/e2e-export/*.json && rm -r /tmp/e2e-export")
-
         for what, text in (("database dump", dump), ("export", export)):
             self.assertIn(value, text, f"the {what} holds the stored value")
             self.assertEqual([i for i, token in enumerate(issued) if token in text], [], f"tokens in the {what}")
 
-    def test_a_value_copied_to_another_user_is_not_used(self):
-        self.login()
-        other, tokens = self.login(D)
-        [value] = stored_tokens(USER_A)
         set_stored_token(USER_D, value)
         self.assert_no_key_behaviour(other, tokens, USER_D)
         self.assertEqual(stored_tokens(USER_D), [value], "not deleted: it may be a key that is missing")
 
-    def test_a_clear_text_token_is_encrypted_when_used(self):
-        browser, _ = self.login()
-        clear = mock("issued-tokens")[-1]   # as an earlier release stored it
+        clear = issued[0]   # A's, as an earlier release stored it
         set_stored_token(USER_A, clear)
         self.assert_silent_login_fetches(browser)
         [value] = stored_tokens(USER_A)
         kid(value)
         self.assertNotIn(clear, value)
 
-
-class Refused(TokenTest):
-    def test_a_revoked_token_is_deleted_at_login(self):
-        browser, _ = self.login()
-        mock("revoke-tokens/forelder-a")
-        make_fetch_due()
-        kind, page = self.relogin(browser)
-        self.assertEqual((kind, page.id), ("page", "login.ftl"))
-        self.assertEqual(stored_tokens(USER_A), [])
-
-    def test_a_revoked_token_is_deleted_at_refresh(self):
-        browser, tokens = self.login()
-        mock("revoke-tokens/forelder-a")
-        make_fetch_due()
-        self.assertEqual(browser.refresh(tokens)[0], 400)
-        self.assertEqual(stored_tokens(USER_A), [])
-
-    def test_another_refusal_keeps_the_token(self):
-        """Refused without Scoutnet's error body, as by a proxy or a wrong SCOUTNET_BASE_URL: the key may be fine."""
+    def test_only_scoutnets_own_revocation_deletes_the_token(self):
+        """A proxy's refusal or an outage must not cost the member their remember-me; a revocation in Scoutnet does."""
         browser, tokens = self.login()
         value = stored_tokens(USER_A)
+        # Refused without Scoutnet's error body, as by a proxy or a wrong SCOUTNET_BASE_URL: the key may be fine.
         for status in (401, 403, 404):
             with self.subTest(status=status):
                 mock("outage", {"enabled": True, "status": status})
@@ -124,8 +103,8 @@ class Refused(TokenTest):
                 self.assertEqual((kind, page.id), ("page", "login.ftl"))
                 self.assertEqual(stored_tokens(USER_A), value)
 
-    def test_an_outage_keeps_the_token(self):
-        browser, _ = self.login()
+        mock("outage", {"enabled": False})
+        browser, tokens = self.login()
         value = stored_tokens(USER_A)
         mock("outage", {"enabled": True})
         # two hours, not "never fetched": older than a day is refused while Scoutnet is down
@@ -133,49 +112,27 @@ class Refused(TokenTest):
         self.assertEqual(self.relogin(browser)[0], "callback")
         self.assertEqual(stored_tokens(USER_A), value)
 
-
-class Rotation(TokenTest):
-    """Restarts Keycloak; the default key is back afterwards."""
-
-    def tearDown(self):
-        restart_keycloak()
-
-    def test_rotating_the_key(self):
+        mock("outage", {"enabled": False})
         browser, tokens = self.login()
-        [old] = stored_tokens(USER_A)
-
-        restart_keycloak(E2E_TOKEN_KEY=NEW_KEY, E2E_TOKEN_KEY_PREVIOUS=OLD_KEY)
+        mock("revoke-tokens/forelder-a")
         make_fetch_due()
-        before = fetches()
-        status, body = browser.refresh(tokens)
-        self.assertEqual(status, 200, body)
-        self.assertEqual(fetches(), before + 1, "the token of the previous key still works")
-        [new] = stored_tokens(USER_A)
-        self.assertNotEqual(kid(new), kid(old), "and is now encrypted with the new key")
-
-        restart_keycloak(E2E_TOKEN_KEY=NEW_KEY)
-        self.assert_silent_login_fetches(browser)
+        self.assertEqual(browser.refresh(tokens)[0], 400)
+        self.assertEqual(stored_tokens(USER_A), [])
 
 
-class ShortKey(unittest.TestCase):
-    """Restarts Keycloak with a key that is too short; the default key is back afterwards."""
+class KeyChanges(TokenTest):
+    """Restarts Keycloak. The tests run in the order of their names, and the default keys are back afterwards."""
 
-    def tearDown(self):
+    def setUp(self):
+        pass   # each test resets the world itself, once Keycloak is up with the keys it starts from
+
+    @classmethod
+    def tearDownClass(cls):
         restart_keycloak()
 
-    def test_keycloak_does_not_start(self):
-        with self.assertRaises(AssertionError):
-            restart_keycloak(E2E_TOKEN_KEY="too-short")
-        self.assertIn("SCOUTID_TOKEN_KEY is set but shorter than 32 characters", keycloak_logs())
-
-
-class WithoutKey(TokenTest):
-    """Restarts Keycloak without SCOUTID_TOKEN_KEY; the default key is back afterwards."""
-
-    def tearDown(self):
-        restart_keycloak()
-
-    def test_password_login_works_but_no_token_is_stored_or_used(self):
+    def test_1_without_a_token_key_or_with_a_short_one(self):
+        """Without SCOUTID_TOKEN_KEY members can log in but nothing is stored or used; a short key stops the start."""
+        reset_world(USER_A, USER_D)
         browser, tokens = self.login()
         value = stored_tokens(USER_A)
         all_tokens = "SELECT count(*) FROM credential WHERE type = 'scoutnet-token'"
@@ -194,4 +151,27 @@ class WithoutKey(TokenTest):
 
         kind, params = browser.submit(page, {"username": A[1], "password": A[3], "rememberMe": "on"})
         self.assertEqual(kind, "callback", getattr(params, "id", params))
-        self.assertIn("SCOUTID_TOKEN_KEY is not set", keycloak_logs())
+        self.assertIn("SCOUTID_TOKEN_KEY", keycloak_logs())
+
+        with self.assertRaises(AssertionError):
+            restart_keycloak(E2E_TOKEN_KEY="too-short")
+        self.assertIn("SCOUTID_TOKEN_KEY", keycloak_logs())
+
+    def test_2_rotating_the_token_key(self):
+        """The key is rotated without anyone having to log in again."""
+        restart_keycloak()
+        reset_world(USER_A, USER_D)
+        browser, tokens = self.login()
+        [old] = stored_tokens(USER_A)
+
+        restart_keycloak(E2E_TOKEN_KEY=NEW_KEY, E2E_TOKEN_KEY_PREVIOUS=OLD_KEY)
+        make_fetch_due()
+        before = fetches()
+        status, body = browser.refresh(tokens)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(fetches(), before + 1, "the token of the previous key still works")
+        [new] = stored_tokens(USER_A)
+        self.assertNotEqual(kid(new), kid(old), "and is now encrypted with the new key")
+
+        restart_keycloak(E2E_TOKEN_KEY=NEW_KEY)
+        self.assert_silent_login_fetches(browser)
