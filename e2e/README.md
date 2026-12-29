@@ -60,7 +60,7 @@ released one; not with `SCOUTID_IMAGE`), `SCOUTID_IMAGE` (test an existing image
 `KEYCLOAK_TAG`, `SCOUTNET_PROVIDER_VERSION`, `SCOUTID_THEME_VERSION` as Dockerfile build args. On failure the
 container logs are in `e2e/logs/`.
 
-Mock Scoutnet's admin endpoints (`GET /admin/state`, `POST /admin/rename/<key>`, `revoke-tokens/<key>`,
+Mock Scoutnet's answers are built from recordings of the real one (see below). Its admin endpoints (`GET /admin/state`, `POST /admin/rename/<key>`, `revoke-tokens/<key>`,
 `remove-member/<key>`, `outage` (optionally with a `status`), `delay`,
 `issued-tokens`, `reset`) are on `http://localhost:8291`. Keycloak is on `http://localhost:8280` (admin / admin).
 
@@ -107,6 +107,30 @@ then in these steps (`upgrade/test_before.py`, `test_after.py`, `test_noop.py`):
 3. the candidate realm config runs a second time: it succeeds and the realm export is identical (a no-op).
 
 It is a separate run so the normal suite stays fast (about 3 min on top of the image build).
+
+## Real Scoutnet
+
+`mock-scoutnet/responses/` holds answers of the real Scoutnet, one file per endpoint and case (status, content
+type, body), with every personal value replaced. The mock builds what it says from them, and the provider's tests
+parse copies of them. How tokens behave (bound to the `User-Agent`, revoked by later logins) is modelled
+in `mock-scoutnet/server.js`.
+
+`scoutnet-check.py` asks the real Scoutnet and fails, naming keys and types, when status codes, shapes or token
+behaviour differ from the recordings. It takes a few seconds and needs no Keycloak. Run it on demand, not on
+pull requests; `tests/test_scoutnet_mock.py` runs it against
+the mock.
+
+```bash
+e2e/scoutnet-check.py                # with the accounts in ~/.config/scoutid/scoutnet-test.env
+e2e/scoutnet-check.py --revocation   # by hand: what a token revoked on the profile page gets (no API for it)
+```
+
+The accounts file is plain `KEY=VALUE` without quoting (mode 600; do not `source` it, the password may hold shell
+characters), with `SCOUTNET_TEST_ADULT_USERNAME`, `SCOUTNET_TEST_MINOR_USERNAME` (member numbers) and
+`SCOUTNET_TEST_PASSWORD` (both accounts).
+
+When Scoutnet has changed: edit the recording (never commit real values), make the mock and the provider cope,
+and copy the file to the provider's `src/test/resources/scoutnet/`.
 
 ## Add a test
 
