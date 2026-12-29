@@ -82,6 +82,6 @@ their personnummer are born 1900 with a wrong check digit so they cannot be real
 
 ## CI
 
-`.github/workflows/build-image.yml` builds a candidate image, calls `e2e.yml`, and only on main (and version
-tags) pushes the same image. `e2e.yml` is a reusable workflow (`workflow_call`) for other repos; its `provider-jar-artifact` and
-`theme-jar-artifact` inputs build candidate jars into the image. The image build uses the GitHub Actions layer cache.
+`.github/workflows/e2e.yml` runs on every pull request of this repository: it builds the image from the PR and runs the
+suite. It is also a reusable workflow (`workflow_call`) for the other repos; its `provider-jar-artifact` and
+`theme-jar-artifact` inputs build candidate jars into the image.
