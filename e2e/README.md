@@ -116,8 +116,8 @@ parse copies of them. How tokens behave (bound to the `User-Agent`, revoked by l
 in `mock-scoutnet/server.js`.
 
 `scoutnet-check.py` asks the real Scoutnet and fails, naming keys and types, when status codes, shapes or token
-behaviour differ from the recordings. It takes a few seconds and needs no Keycloak. Run it on demand, not on
-pull requests; `tests/test_scoutnet_mock.py` runs it against
+behaviour differ from the recordings. It takes a few seconds and needs no Keycloak. It runs nightly and on demand
+(`.github/workflows/external-scoutnet.yml`), never on pull requests; `tests/test_scoutnet_mock.py` runs it against
 the mock.
 
 ```bash

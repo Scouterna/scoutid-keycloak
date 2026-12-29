@@ -1,0 +1,35 @@
+name: External Scoutnet
+
+# Does the real Scoutnet still answer as the mock does (e2e/scoutnet-check.py)? Nightly and on demand, never
+# on pull requests: the password is only in the environment `scoutnet-test`. A difference fails the run and
+# names the keys and types that changed. Nothing retries: a refused login ends the run.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: external-scoutnet
+
+jobs:
+  check:
+    if: github.repository == 'Scouterna/scoutid-keycloak'
+    runs-on: ubuntu-latest
+    environment: scoutnet-test
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Compare Scoutnet with the recorded answers
+        env:
+          SCOUTNET_TEST_ADULT_USERNAME: ${{ vars.SCOUTNET_TEST_ADULT_USERNAME }}
+          SCOUTNET_TEST_MINOR_USERNAME: ${{ vars.SCOUTNET_TEST_MINOR_USERNAME }}
+          SCOUTNET_TEST_PASSWORD: ${{ secrets.SCOUTNET_TEST_PASSWORD }}
+        run: e2e/scoutnet-check.py
