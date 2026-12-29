@@ -21,8 +21,8 @@ login, are built on this foundation.
 
 - The Keycloak version is pinned by hand in `docker/Dockerfile`, next to the
   provider and theme versions. Recent bumps (26.8.2 → 26.8.4) were manual commits.
-- `build-image.yml` builds and pushes `sha-*`, semver tags and `latest` on every
-  push. Nothing runs the image before it is pushed.
+- `build-image.yml` pushes `sha-*`, semver tags and `latest` only for `main` and
+  version tags, after the e2e suite passed on the built image.
 - Provider and theme build only when a release is published; their unit tests
   run only then. The provider's integration tests need real Scoutnet credentials
   and a hand-started Keycloak, so they never run in CI.
@@ -56,7 +56,7 @@ artifact (jar or chart) built into a candidate image.
 | Phase | Work | Effort |
 |---|---|---|
 | 0 | PR CI (build + unit tests) in provider and theme; align the Keycloak version across image, provider and chart | ½ day |
-| 1 | `e2e/` in this repo: compose environment (T5), mock Scoutnet, fake BankID, test clients overlay, HTTP e2e suite for today's behaviour (password login, claims, cookie re-auth with stored token, profile sync); runs on every PR | 2–3 days |
+| 1 | `e2e/` in this repo: compose environment (T5), mock Scoutnet, fake BankID, test clients overlay, HTTP e2e suite for today's behaviour (password login, claims, cookie re-auth with stored token, profile sync); runs on every PR and before `latest` moves | 2–3 days |
 | 2 | Dockerfile build args for candidate jars; reusable workflow for provider/theme/chart PRs; Renovate with the T3 policy and the approval overview | 1–2 days |
 | 3 | Upgrade test from the previous release (`e2e/run.sh upgrade`); browser smoke test (`e2e/run.sh smoke`); both wired into `e2e.yml`. Built on `test/upgrade-and-smoke` | 2–3 days |
 | 4 | Recorded Scoutnet answers for the mock, and a check of them with test accounts (`scoutnet-check.py`). Built on `test/external-scoutnet` | 1 day |

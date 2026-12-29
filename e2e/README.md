@@ -141,7 +141,8 @@ their personnummer are born 1900 with a wrong check digit so they cannot be real
 
 ## CI
 
-`.github/workflows/e2e.yml` runs on every pull request of this repository: it builds the image from the PR, runs the
-suite and smoke test, then the upgrade test from the latest release (skipped when there is no release). It is also a
-reusable workflow (`workflow_call`) for the other repos; its `provider-jar-artifact` and `theme-jar-artifact` inputs
+`.github/workflows/build-image.yml` builds the image once, runs `e2e.yml` on it (the suite and smoke test, then the
+upgrade test from the latest release, skipped when there is no release) and pushes that image only if it passed, for
+`main` and version tags. It runs on every pull request too. `e2e.yml` is also a reusable workflow (`workflow_call`)
+for the other repos; its `provider-jar-artifact` and `theme-jar-artifact` inputs
 build candidate jars into the image, and `upgrade-test: false` leaves out the upgrade test.

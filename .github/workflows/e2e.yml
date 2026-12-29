@@ -1,11 +1,10 @@
 name: E2E
 
 # End-to-end tests of a ScoutID image: the real image, Postgres, the chart's realm config,
-# a mock Scoutnet and a fake BankID. Runs on this repository's pull requests, building the image from
-# the PR, and is callable from other repos' workflows. On a pull request there are no inputs.
+# a mock Scoutnet and a fake BankID. build-image.yml calls it before it pushes an image, also for this
+# repository's pull requests; it is callable from other repos' workflows too.
 
 on:
-  pull_request:
   workflow_call:
     inputs:
       image-artifact:
@@ -150,8 +149,7 @@ jobs:
         run: e2e/run.sh
 
       - name: Find the latest release
-        # True by default; toJSON tells "not given" (a pull request here: null) from false.
-        if: toJSON(inputs.upgrade-test) != 'false'
+        if: inputs.upgrade-test
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
