@@ -19,9 +19,11 @@ on:
         type: string
         default: main
       helm-ref:
-        description: Ref of Scouterna/scoutid-keycloak-helm to take the realm config from.
+        description: >-
+          Ref of Scouterna/scoutid-keycloak-helm to take the realm config from.
+          Empty: the branch named in e2e/helm-ref (normally main).
         type: string
-        default: main
+        default: ""
       provider-jar-artifact:
         description: Artifact with a candidate provider jar (one .jar). Built into the image instead of the released one.
         type: string
@@ -53,11 +55,32 @@ jobs:
           path: scoutid-keycloak
           persist-credentials: false
 
+      - name: Pick the helm ref
+        id: helm
+        env:
+          HELM_REF_INPUT: ${{ inputs.helm-ref }}
+        run: |
+          if [ -n "$HELM_REF_INPUT" ]; then
+            echo "ref=$HELM_REF_INPUT" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ref=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' scoutid-keycloak/e2e/helm-ref 2>/dev/null | grep -m1 . || true)
+          ref=${ref:-main}
+          if [ "$ref" != main ]; then
+            if git ls-remote --exit-code https://github.com/Scouterna/scoutid-keycloak-helm "refs/heads/$ref" > /dev/null; then
+              echo "::warning title=e2e pinned to a helm branch::e2e/helm-ref names helm branch '$ref', not main. Set it back to main as soon as that branch is merged."
+            else
+              echo "::warning title=e2e/helm-ref is stale::helm branch '$ref' no longer exists (merged and deleted?). Using main. Set e2e/helm-ref back to main."
+              ref=main
+            fi
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - name: Checkout scoutid-keycloak-helm (realm config)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: Scouterna/scoutid-keycloak-helm
-          ref: ${{ inputs.helm-ref }}
+          ref: ${{ steps.helm.outputs.ref }}
           path: scoutid-keycloak-helm
           persist-credentials: false
 

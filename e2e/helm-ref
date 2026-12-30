@@ -1,0 +1,9 @@
+# The scoutid-keycloak-helm branch whose realm config the e2e suite uses when no helm-ref input is given
+# (this repository's pull requests, and callers that leave helm-ref empty). Normally main.
+#
+# A branch other than main pins helm config that is not merged yet. That is a debt: set this back to main
+# as soon as the branch is merged. Every run warns while it is pinned. If the branch no longer exists
+# (merged and deleted), the run warns and uses main.
+#
+# Local runs (e2e/run.sh) ignore this file and use SCOUTID_HELM_DIR.
+fix/profile-scope-sub
