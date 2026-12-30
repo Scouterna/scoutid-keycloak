@@ -2,10 +2,15 @@
 # Build the ScoutID image, start the e2e environment, run the suite, tear down.
 # Used locally and in CI. Extra arguments go to the test runner, e.g.  ./run.sh -k claims
 #
-#   run.sh [args]        full clean run: build, start, configure, test, tear down (CI)
+#   run.sh [args]        full clean run: build, start, configure, test, browser smoke test, tear down (CI)
+#                        (the smoke test is skipped when args are given or SMOKE=0)
 #   run.sh up            build, start and configure, then leave it running
 #   run.sh test [args]   only the tests, against the running stack (tests reset their own state);
 #                        names (module, class or test) run just those
+#   run.sh smoke         only the browser smoke test (Playwright in a container), against the running stack
+#   run.sh upgrade [FROM_TAG]
+#                        upgrade test: start the released image FROM_TAG (default: the latest release),
+#                        create state, switch to the candidate image on the same database, check it
 #   run.sh dev up        local fast loop: released image, jars and chart config mounted, left running
 #   run.sh dev reload    restart Keycloak with the current jars, re-apply changed realm config
 #   run.sh down          remove the stack
@@ -17,6 +22,9 @@
 #   SCOUTID_HELM_DIR   checkout of scoutid-keycloak-helm   (default: ../scoutid-keycloak-helm)
 #   KEYCLOAK_PORT      host port of Keycloak               (default: 8280)
 #   SCOUTNET_PORT      host port of the mock Scoutnet      (default: 8291)
+#   FROM_CHART_REF     chart tag `upgrade` starts from (default: latest release of scoutid-keycloak-helm)
+#   FROM_CHART_DIR     use this chart checkout instead of cloning FROM_CHART_REF
+#   PREVIOUS_IMAGE     the image `upgrade` starts from (default ghcr.io/scouterna/scoutid-keycloak:FROM_TAG)
 #   KEEP=1             leave the environment running after a full run
 #   KEYCLOAK_TAG, SCOUTNET_PROVIDER_VERSION, SCOUTID_THEME_VERSION   passed to the image build
 set -euo pipefail
@@ -25,7 +33,7 @@ E2E="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$E2E")"
 
 cmd=full
-case "${1:-}" in up|test|down) cmd=$1; shift ;; esac
+case "${1:-}" in up|test|smoke|upgrade|down) cmd=$1; shift ;; esac
 if [ "${1:-}" = dev ]; then
   case "${2:-}" in up|reload) cmd=dev-$2; shift 2 ;; *) echo "usage: run.sh dev up|reload" >&2; exit 2 ;; esac
 fi
@@ -59,6 +67,12 @@ reapply_config() {
   dc run --rm --no-deps -T -e IMPORT_CACHE_ENABLED=false config-chart
   dc run --rm --no-deps -T -e IMPORT_CACHE_ENABLED=false config-overlay
 }
+# Pinned Playwright image; keep the version in step with the playwright pin in smoke/requirements.txt.
+run_smoke() {
+  docker run --rm --network host --ipc host -v "$E2E/smoke:/smoke:ro" -e KEYCLOAK_PORT \
+    mcr.microsoft.com/playwright/python:v1.55.0-noble \
+    sh -c 'pip install -q --disable-pip-version-check --root-user-action=ignore -r /smoke/requirements.txt && python -m unittest discover -s /smoke -v'
+}
 
 if [ "$cmd" = down ]; then
   SCOUTID_IMAGE=unused SCOUTID_HELM_DIR=. dc down -v --remove-orphans
@@ -66,10 +80,10 @@ if [ "$cmd" = down ]; then
   exit
 fi
 
-if [ "$cmd" = test ]; then
+if [ "$cmd" = test ] || [ "$cmd" = smoke ]; then
   curl -sf "http://localhost:$KEYCLOAK_PORT/realms/scoutid" >/dev/null ||
     { echo "no running stack on :$KEYCLOAK_PORT; run e2e/run.sh up first" >&2; exit 2; }
-  run_tests "$@"
+  if [ "$cmd" = test ]; then run_tests "$@"; else run_smoke; fi
   exit
 fi
 
@@ -143,18 +157,56 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The upgrade test starts from a released image, the other commands from the candidate.
+CANDIDATE="$SCOUTID_IMAGE"
+if [ "$cmd" = upgrade ]; then
+  FROM_TAG="${1:-$(gh api repos/Scouterna/scoutid-keycloak/releases/latest --jq .tag_name)}"
+  SCOUTID_IMAGE="${PREVIOUS_IMAGE:-ghcr.io/scouterna/scoutid-keycloak:${FROM_TAG#v}}"
+  docker image inspect "$SCOUTID_IMAGE" >/dev/null 2>&1 || docker pull "$SCOUTID_IMAGE"
+  # The previous release runs with the chart it was deployed with.
+  UPGRADE_TMP="$(mktemp -d)"
+  FROM_CHART_REF="${FROM_CHART_REF:-$(gh api repos/Scouterna/scoutid-keycloak-helm/releases/latest --jq .tag_name)}"
+  FROM_CHART_DIR="${FROM_CHART_DIR:-$UPGRADE_TMP/chart}"
+  [ -d "$FROM_CHART_DIR" ] || git clone -q --depth 1 --branch "$FROM_CHART_REF" https://github.com/Scouterna/scoutid-keycloak-helm "$FROM_CHART_DIR"
+  export UPGRADE_STATE="$UPGRADE_TMP/state.json"; : > "$UPGRADE_STATE"
+  trap 'rm -rf "$UPGRADE_TMP"; cleanup' EXIT
+  CANDIDATE_CHART="$SCOUTID_HELM_DIR"
+  export SCOUTID_HELM_DIR="$(cd "$FROM_CHART_DIR" && pwd)"
+fi
+
 dc down -v --remove-orphans >/dev/null 2>&1 || true
 rm -f "$DEV_STATE"
-echo ">> starting Keycloak, Postgres, mock Scoutnet"
+echo ">> starting Keycloak ($SCOUTID_IMAGE), Postgres, mock Scoutnet"
 dc up -d --build --wait postgres mock-scoutnet keycloak
 echo ">> applying realm config (chart, then test overlay)"
 dc run --rm --no-deps -T config-chart
-dc run --rm --no-deps -T config-overlay
+if [ "$cmd" = upgrade ]; then
+  # Only what the previous release supports: the fake BankID realm and the basic test client and IdP.
+  dc run --rm --no-deps -T -e IMPORT_FILES_LOCATIONS="/config/10-*,/before/*" -v "$E2E/upgrade/overlay:/before:ro" config-overlay
+else
+  dc run --rm --no-deps -T config-overlay
+fi
 if [ "$cmd" = dev-up ]; then
   save_dev_state "$(config_hash)"
   status=0
   echo ">> dev stack up; after a change: e2e/run.sh dev reload   stop with: e2e/run.sh down"
   exit 0
+fi
+if [ "$cmd" = upgrade ]; then
+  apply_config() { dc run --rm --no-deps -T config-chart && dc run --rm --no-deps -T config-overlay; }
+  upgrade_tests() { python3 -I -m unittest discover -s "$E2E/upgrade" -t "$E2E" -v -p "test_$1.py"; }
+  upgrade_tests before
+  echo ">> switching to the candidate $CANDIDATE on the same database"
+  dc stop keycloak
+  export SCOUTID_IMAGE="$CANDIDATE" SCOUTID_HELM_DIR="$CANDIDATE_CHART"
+  dc up -d --wait keycloak
+  echo ">> migrating the realm with the candidate chart and the full test overlay"
+  apply_config
+  upgrade_tests after
+  echo ">> running the candidate realm config a second time"
+  apply_config
+  upgrade_tests noop && status=0 || status=$?
+  exit "$status"
 fi
 if [ "$cmd" = up ]; then
   status=0
@@ -163,4 +215,8 @@ if [ "$cmd" = up ]; then
 fi
 echo ">> running tests"
 run_tests "$@" && status=0 || status=$?
+if [ "$status" -eq 0 ] && [ "$#" -eq 0 ] && [ "${SMOKE:-1}" != 0 ]; then
+  echo ">> running the browser smoke test"
+  run_smoke && status=0 || status=$?
+fi
 exit "$status"

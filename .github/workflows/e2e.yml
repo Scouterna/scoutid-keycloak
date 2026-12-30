@@ -32,6 +32,16 @@ on:
         description: Artifact with a candidate theme jar (one .jar). Built into the image instead of the released one.
         type: string
         default: ""
+      upgrade-test:
+        description: >-
+          Also run the upgrade test: the latest release image with data, then the candidate on the
+          same database. Skipped when the repository has no release yet.
+        type: boolean
+        default: true
+      upgrade-from-chart:
+        description: Tag of Scouterna/scoutid-keycloak-helm the previous release runs with in the upgrade test. Empty - the latest chart release.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -113,18 +123,61 @@ jobs:
           name: ${{ inputs.theme-jar-artifact }}
           path: ${{ runner.temp }}/theme
 
-      - name: Run e2e
-        working-directory: scoutid-keycloak
+      - name: Select candidate jars
         env:
           PROVIDER_ARTIFACT: ${{ inputs.provider-jar-artifact }}
           THEME_ARTIFACT: ${{ inputs.theme-jar-artifact }}
           JAR_DIR: ${{ runner.temp }}
         run: |
-          # Each artifact holds one jar (not a -sources or -javadoc one).
-          pick() { ls "$JAR_DIR/$1"/*.jar | grep -vE -- '-(sources|javadoc)\.jar$'; }
-          if [ -n "$PROVIDER_ARTIFACT" ]; then export PROVIDER_JAR="$(pick provider)"; fi
-          if [ -n "$THEME_ARTIFACT" ]; then export THEME_JAR="$(pick theme)"; fi
-          e2e/run.sh
+          # Each artifact holds exactly one jar (not a -sources or -javadoc one).
+          pick() {
+            local n=0 jar f
+            for f in "$JAR_DIR/$1"/*.jar; do
+              [ -e "$f" ] || continue
+              case $f in *-sources.jar|*-javadoc.jar) continue ;; esac
+              jar=$f
+              n=$((n + 1))
+            done
+            if [ "$n" -ne 1 ]; then echo "::error::Artifact $1 must hold exactly one jar, found $n" >&2; return 1; fi
+            echo "$jar"
+          }
+          if [ -n "$PROVIDER_ARTIFACT" ]; then jar=$(pick provider); echo "PROVIDER_JAR=$jar" >> "$GITHUB_ENV"; fi
+          if [ -n "$THEME_ARTIFACT" ]; then jar=$(pick theme); echo "THEME_JAR=$jar" >> "$GITHUB_ENV"; fi
+
+      # Fresh install: the HTTP suite, then the browser smoke test.
+      - name: Run e2e
+        working-directory: scoutid-keycloak
+        run: e2e/run.sh
+
+      - name: Find the latest release
+        # True by default; toJSON tells "not given" (a pull request here: null) from false.
+        if: toJSON(inputs.upgrade-test) != 'false'
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only "no release yet" (HTTP 404) skips the test; any other error fails the job.
+          err=$(mktemp)
+          if tag=$(gh api repos/Scouterna/scoutid-keycloak/releases/latest --jq .tag_name 2>"$err"); then
+            :
+          elif grep -q 'HTTP 404' "$err"; then
+            tag=""
+            echo "::notice::No release yet, upgrade test skipped"
+          else
+            cat "$err" >&2
+            echo "::error::Could not look up the latest release" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Run upgrade test
+        if: steps.release.outputs.tag != ''
+        working-directory: scoutid-keycloak
+        env:
+          FROM_TAG: ${{ steps.release.outputs.tag }}
+          FROM_CHART_REF: ${{ inputs.upgrade-from-chart }}
+          GH_TOKEN: ${{ github.token }}
+        run: e2e/run.sh upgrade "$FROM_TAG"
 
       - name: Upload logs
         if: failure()

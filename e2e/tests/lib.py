@@ -14,6 +14,8 @@ CLIENT = "e2e-client"
 REDIRECT = "http://localhost:8299/callback"
 OIDC = f"{KC}/realms/{REALM}/protocol/openid-connect"
 
+CONSENT_PAGE = "login-oauth-grant.ftl"
+
 # Fixture people, see mock-scoutnet/fixtures.js. key -> (member number, personnummer, password)
 A = ("forelder-a", "9100001", "190001010001", "losenA")
 D = ("ledare-d", "9100004", "190001040004", "losenD")
@@ -36,7 +38,8 @@ class Page:
             js = re.sub(r'^\s*"\w+": function .*$', "", js, flags=re.M)  # one-line functions
             self.kc = json.loads(re.sub(r",(\s*[}\]])", r"\1", js), strict=False)  # trailing commas
         self.id = (re.search(r'kcContext\.pageId = "([^"]+)"', body) or [None, None])[1]
-        self.action = self.kc.get("url", {}).get("loginAction")
+        url = self.kc.get("url", {})
+        self.action = url.get("oauthAction") if self.id == CONSENT_PAGE else url.get("loginAction")
 
     @property
     def error(self):
@@ -60,6 +63,10 @@ class Browser:
         self.jar = http.cookiejar.CookieJar(policy=LocalhostPolicy())
         self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), NoRedirect)
         self.verifier = None
+        # A chart with consent by default asks on the first login to a service. The browser answers
+        # "accept" like a user would, so a test about something else is not about consent; set to
+        # "cancel" to decline, or None to be handed the consent page.
+        self.consent = "accept"
 
     def cookie_names(self):
         return {c.name for c in self.jar}
@@ -83,7 +90,11 @@ class Browser:
             if status in (301, 302, 303, 307):
                 url = urllib.parse.urljoin(url, headers["Location"])
                 continue
-            return "page", Page(status, body)
+            page = Page(status, body)
+            if page.id == CONSENT_PAGE and self.consent:
+                url, data = self.action_url(page), {"code": page.kc["oauth"]["code"], self.consent: "x"}
+                continue
+            return "page", page
         raise RuntimeError("too many redirects")
 
     def authorize(self, scope="openid profile email phone scoutnet-memberships", **extra):
@@ -95,8 +106,11 @@ class Browser:
                  code_challenge=challenge, code_challenge_method="S256", **extra)
         return self.follow(f"{OIDC}/auth?" + urllib.parse.urlencode(q))
 
+    def action_url(self, page):
+        return urllib.parse.urljoin(KC, page.action.replace("&amp;", "&"))
+
     def submit(self, page, form):
-        return self.follow(urllib.parse.urljoin(KC, page.action.replace("&amp;", "&")), data=form)
+        return self.follow(self.action_url(page), data=form)
 
     def login(self, who, username=None, password=None, remember=False, **authorize_args):
         """Full password login. Returns ('callback', params) on success, else ('page', Page)."""

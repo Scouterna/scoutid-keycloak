@@ -34,7 +34,8 @@ class Session(unittest.TestCase):
         self.assertEqual(kind, "callback", "redirected to post_logout_redirect_uri")
         self.assertEqual(Browser().userinfo(t["access_token"])[0], 401)
         kind, page = b.authorize()
-        self.assertEqual((kind, page.id), ("page", "login.ftl"), "SSO cookie no longer works")
+        self.assertEqual(kind, "page", "SSO cookie no longer works")
+        self.assertIn(page.id, ("login.ftl", "account-chooser.ftl"))  # the chooser: multi-account, signed out
 
     def test_refresh_token_is_issued_and_works(self):
         b = Browser()

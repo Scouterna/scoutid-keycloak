@@ -11,11 +11,13 @@ overlay (`overlay/`: a test client and the fake BankID identity provider). See
 Needs Docker with Compose, Python 3 and a checkout of `scoutid-keycloak-helm`.
 
 ```bash
-e2e/run.sh                 # full clean run: build the image, start everything, test, tear down (as in CI)
-e2e/run.sh -k claims       # extra arguments go to `python -m unittest` (e.g. -k, -f)
+e2e/run.sh                 # full clean run: build the image, start everything, test, browser smoke test, tear down (as in CI)
+e2e/run.sh -k claims       # extra arguments go to `python -m unittest` (e.g. -k, -f); no smoke test then
 
 e2e/run.sh up              # build, start and configure; leave it running
 e2e/run.sh test [args]     # only the tests, against the running stack (about 45 s; repeatable)
+e2e/run.sh smoke           # only the browser smoke test (about 30 s), against the running stack
+e2e/run.sh upgrade [TAG]   # the upgrade test, its own clean run (see below); TAG defaults to the latest release
 e2e/run.sh down            # remove the stack
 ```
 
@@ -69,9 +71,36 @@ One file per area under `tests/`:
 |---|---|---|
 | login | `test_login.py` | password login by member number, personnummer, email; wrong password, unknown user, non-member, Scoutnet outage refused |
 | claims | `test_claims.py` | ID token, access token and userinfo claims, memberships, no personnummer in tokens; `sub` for a client with only profile and email |
-| remember-me | `test_remember_me.py` | stored persistent token, cookie re-auth, profile refresh from Scoutnet, revoked token and outage fall back to the password form |
+| remember-me | `test_remember_me.py` | stored persistent token, cookie re-auth, profile refresh from Scoutnet, revoked token falls back to the password form |
 | session | `test_session.py` | SSO cookie, logout, refresh token |
 | fake BankID | `test_bankid_mock.py` | the fake IdP is registered and issues `personnummer` and an opaque `sub` |
+
+## Browser smoke test
+
+`smoke/test_smoke.py` drives the real login page with Playwright, in the pinned
+`mcr.microsoft.com/playwright/python` container on the host network (needs `pip` access once per run):
+the ScoutID theme renders (no Keycloak default theme), and a password login with remember-me unchecked
+lands on the test client and logs out. Two tests; everything else is covered by the HTTP suite.
+`SMOKE=0` skips it in a full run.
+
+## Upgrade test
+
+`e2e/run.sh upgrade [FROM_TAG]` starts the released image `ghcr.io/scouterna/scoutid-keycloak:FROM_TAG`
+(default: the latest GitHub release; `PREVIOUS_IMAGE` overrides the image) with Postgres and the chart it was
+deployed with (`FROM_CHART_REF`, default the latest `scoutid-keycloak-helm` release, cloned; or `FROM_CHART_DIR`),
+then in these steps (`upgrade/test_before.py`, `test_after.py`, `test_noop.py`):
+
+1. on the previous release, with the previous chart and only the basic test overlay
+   (`upgrade/overlay/`): a member logs in with remember-me (so a `scoutnet-token` credential is stored; an SSO
+   session and a refresh token exist), and a person user logs in through the fake BankID;
+2. the candidate image starts on the same database and keycloak-config-cli applies the candidate chart
+   (`SCOUTID_HELM_DIR`) and the full test overlay, a real migration. Both users, their credential ids and types,
+   attributes and the BankID link are unchanged; the refresh token and the SSO cookie still work (Keycloak 26
+   persists user sessions in the database), and with the profile fetch due the stored Scoutnet token is used
+   successfully;
+3. the candidate realm config runs a second time: it succeeds and the realm export is identical (a no-op).
+
+It is a separate run so the normal suite stays fast (about 3 min on top of the image build).
 
 ## Add a test
 
@@ -82,6 +111,7 @@ their personnummer are born 1900 with a wrong check digit so they cannot be real
 
 ## CI
 
-`.github/workflows/e2e.yml` runs on every pull request of this repository: it builds the image from the PR and runs the
-suite. It is also a reusable workflow (`workflow_call`) for the other repos; its `provider-jar-artifact` and
-`theme-jar-artifact` inputs build candidate jars into the image.
+`.github/workflows/e2e.yml` runs on every pull request of this repository: it builds the image from the PR, runs the
+suite and smoke test, then the upgrade test from the latest release (skipped when there is no release). It is also a
+reusable workflow (`workflow_call`) for the other repos; its `provider-jar-artifact` and `theme-jar-artifact` inputs
+build candidate jars into the image, and `upgrade-test: false` leaves out the upgrade test.
