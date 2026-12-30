@@ -3,7 +3,7 @@
 # You should update all versions to the latest stable versions before building
 ARG KEYCLOAK_TAG="26.8.4"
 ARG AZURE_IDENTITY_EXTENSIONS_VERSION="1.2.5"
-ARG SCOUTNET_PROVIDER_VERSION="1.0.2"
+ARG SCOUTNET_PROVIDER_VERSION="1.0.3"
 ARG SCOUTID_THEME_VERSION="1.0.0"
 
 # The rest of this file is based on multiple sources:
@@ -30,11 +30,17 @@ RUN cp azure-identity-extensions-${AZURE_IDENTITY_EXTENSIONS_VERSION}.pom pom.xm
 RUN mvn dependency:copy -Dartifact=com.azure:azure-identity-extensions:${AZURE_IDENTITY_EXTENSIONS_VERSION} -DoutputDirectory=/jar
 RUN mvn dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/jar
 
-# Download the Scoutnet Authenticator JAR
-RUN cd /jar && curl -LO https://github.com/Scouterna/scoutid-keycloak-provider/releases/download/v${SCOUTNET_PROVIDER_VERSION}/keycloak-scoutnet-authenticator-${SCOUTNET_PROVIDER_VERSION}.jar
+# Candidate jars (e2e/run.sh: PROVIDER_JAR, THEME_JAR) are placed in ./candidate as provider.jar and
+# theme.jar; a jar that is not there is downloaded from the release as usual.
+COPY candidate/ /candidate/
 
-# Download the ScoutID Theme JAR
-RUN cd /jar && curl -LO https://github.com/Scouterna/scoutid-keycloak-theme/releases/download/v${SCOUTID_THEME_VERSION}/keycloak-theme-for-kc-all-other-versions.jar
+# Scoutnet Authenticator JAR
+RUN cd /jar && if [ -f /candidate/provider.jar ]; then cp /candidate/provider.jar keycloak-scoutnet-authenticator.jar; \
+    else curl -fLO https://github.com/Scouterna/scoutid-keycloak-provider/releases/download/v${SCOUTNET_PROVIDER_VERSION}/keycloak-scoutnet-authenticator-${SCOUTNET_PROVIDER_VERSION}.jar; fi
+
+# ScoutID Theme JAR
+RUN cd /jar && if [ -f /candidate/theme.jar ]; then cp /candidate/theme.jar keycloak-theme-for-kc-all-other-versions.jar; \
+    else curl -fLO https://github.com/Scouterna/scoutid-keycloak-theme/releases/download/v${SCOUTID_THEME_VERSION}/keycloak-theme-for-kc-all-other-versions.jar; fi
 
 FROM quay.io/keycloak/keycloak:${KEYCLOAK_TAG} AS builder
 

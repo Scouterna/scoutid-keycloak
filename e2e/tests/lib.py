@@ -1,0 +1,180 @@
+"""Helpers for the ScoutID e2e suite. Stdlib only.
+
+A `Browser` is one cookie jar following the OIDC authorization code flow (PKCE) against
+the real login pages. The ScoutID theme renders pages with JavaScript, so a page is read
+from the `kcContext` that Keycloak's FreeMarker template embeds in the HTML.
+"""
+import base64, hashlib, http.cookiejar, json, os, re, secrets
+import urllib.error, urllib.parse, urllib.request
+
+KC = f"http://localhost:{os.environ.get('KEYCLOAK_PORT', '8280')}"
+SCOUTNET = f"http://localhost:{os.environ.get('SCOUTNET_PORT', '8291')}"
+REALM = "scoutid"
+CLIENT = "e2e-client"
+REDIRECT = "http://localhost:8299/callback"
+OIDC = f"{KC}/realms/{REALM}/protocol/openid-connect"
+
+# Fixture people, see mock-scoutnet/fixtures.js. key -> (member number, personnummer, password)
+A = ("forelder-a", "9100001", "190001010001", "losenA")
+D = ("ledare-d", "9100004", "190001040004", "losenD")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+class Page:
+    """An HTML page from Keycloak, with the embedded kcContext parsed."""
+
+    def __init__(self, status, body):
+        self.status, self.body = status, body
+        self.kc = {}
+        m = re.search(r"const kcContext = (.*?);\nkcContext\.keycloakifyVersion", body, re.S)
+        if m:
+            js = re.sub(r"^\s*/\*.*\*/\s*$", "", m.group(1), flags=re.M)  # comment lines
+            js = re.sub(r'^\s*"\w+": function .*$', "", js, flags=re.M)  # one-line functions
+            self.kc = json.loads(re.sub(r",(\s*[}\]])", r"\1", js), strict=False)  # trailing commas
+        self.id = (re.search(r'kcContext\.pageId = "([^"]+)"', body) or [None, None])[1]
+        self.action = self.kc.get("url", {}).get("loginAction")
+
+    @property
+    def error(self):
+        """The message shown on the form, if any."""
+        return (self.kc.get("message") or {}).get("summary") if (self.kc.get("message") or {}).get("type") == "error" else None
+
+
+class LocalhostPolicy(http.cookiejar.DefaultCookiePolicy):
+    """Keycloak sets Secure cookies (SameSite=None). Real browsers treat http://localhost as a
+    secure context and accept and send them; urllib does not, so say so."""
+    def return_ok_secure(self, cookie, request):
+        return True
+
+    def set_ok_secure(self, cookie, request):
+        return True
+
+
+class Browser:
+    def __init__(self, client=CLIENT):
+        self.client = client
+        self.jar = http.cookiejar.CookieJar(policy=LocalhostPolicy())
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), NoRedirect)
+        self.verifier = None
+
+    def cookie_names(self):
+        return {c.name for c in self.jar}
+
+    def request(self, url, data=None, headers=None):
+        body = urllib.parse.urlencode(data).encode() if data is not None else None
+        try:
+            r = self.op.open(urllib.request.Request(url, data=body, headers=headers or {}))
+            return r.status, dict(r.headers), r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers), e.read().decode("utf-8", "replace")
+
+    def follow(self, url, data=None, stop=REDIRECT):
+        """Follow redirects until `stop` -> ('callback', params), or an HTML page -> ('page', Page)."""
+        for _ in range(20):
+            if url.startswith(stop):
+                u = urllib.parse.urlparse(url)
+                return "callback", {k: v[0] for k, v in urllib.parse.parse_qs(u.query or u.fragment).items()}
+            status, headers, body = self.request(url, data)
+            data = None
+            if status in (301, 302, 303, 307):
+                url = urllib.parse.urljoin(url, headers["Location"])
+                continue
+            return "page", Page(status, body)
+        raise RuntimeError("too many redirects")
+
+    def authorize(self, scope="openid profile email phone scoutnet-memberships", **extra):
+        """Start an authorization code flow with PKCE. Returns what the browser would see."""
+        self.verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
+        q = dict(client_id=self.client, redirect_uri=REDIRECT, response_type="code", scope=scope,
+                 state=secrets.token_hex(4), nonce=secrets.token_hex(4),
+                 code_challenge=challenge, code_challenge_method="S256", **extra)
+        return self.follow(f"{OIDC}/auth?" + urllib.parse.urlencode(q))
+
+    def submit(self, page, form):
+        return self.follow(urllib.parse.urljoin(KC, page.action.replace("&amp;", "&")), data=form)
+
+    def login(self, who, username=None, password=None, remember=False, **authorize_args):
+        """Full password login. Returns ('callback', params) on success, else ('page', Page)."""
+        kind, page = self.authorize(**authorize_args)
+        assert kind == "page" and page.id == "login.ftl", (kind, getattr(page, "id", page))
+        form = {"username": username or who[1], "password": password or who[3]}
+        if remember:
+            form["rememberMe"] = "on"
+        return self.submit(page, form)
+
+    def tokens(self, params):
+        """Exchange the code from the callback. Returns the token response plus decoded id/access tokens."""
+        status, _, body = self.request(f"{OIDC}/token", data=dict(
+            grant_type="authorization_code", code=params["code"], client_id=self.client,
+            redirect_uri=REDIRECT, code_verifier=self.verifier))
+        assert status == 200, (status, body)
+        t = json.loads(body)
+        t["id"], t["at"] = decode_jwt(t["id_token"]), decode_jwt(t["access_token"])
+        return t
+
+    def login_tokens(self, who, **kw):
+        kind, res = self.login(who, **kw)
+        assert kind == "callback", f"login failed: {getattr(res, 'id', res)} {getattr(res, 'error', '')}"
+        return self.tokens(res)
+
+    def userinfo(self, access_token):
+        status, _, body = self.request(f"{OIDC}/userinfo", headers={"Authorization": f"Bearer {access_token}"})
+        return status, (json.loads(body) if status == 200 else body)
+
+    def logout(self, id_token):
+        q = urllib.parse.urlencode(dict(id_token_hint=id_token, post_logout_redirect_uri="http://localhost:8299/",
+                                        client_id=self.client))
+        return self.follow(f"{OIDC}/logout?{q}", stop="http://localhost:8299/")
+
+
+def decode_jwt(tok):
+    p = tok.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+
+
+def mock(path, body=None):
+    """Call the mock Scoutnet's admin endpoint: `state` is a GET, everything else a POST with a JSON body."""
+    get = path == "state"
+    req = urllib.request.Request(f"{SCOUTNET}/admin/{path}", method="GET" if get else "POST",
+                                 data=None if get else json.dumps(body or {}).encode())
+    return json.load(urllib.request.urlopen(req))
+
+
+def kc_admin(path, method="GET", body=None):
+    """Call Keycloak's admin REST API of the scoutid realm as the bootstrap admin."""
+    data = urllib.parse.urlencode(dict(grant_type="password", client_id="admin-cli", username="admin", password="admin")).encode()
+    token = json.load(urllib.request.urlopen(urllib.request.Request(
+        f"{KC}/realms/master/protocol/openid-connect/token", data=data)))["access_token"]
+    req = urllib.request.Request(f"{KC}/admin/realms/{REALM}/{path}", method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        raw = r.read()
+    return json.loads(raw) if raw else None
+
+
+def kc_user(username):
+    users = kc_admin(f"users?exact=true&username={urllib.parse.quote(username)}")
+    return users[0] if users else None
+
+
+def set_user_attribute(user, name, value):
+    user = kc_admin(f"users/{user['id']}")
+    user.setdefault("attributes", {})[name] = [value]
+    kc_admin(f"users/{user['id']}", "PUT", user)
+
+
+def reset_world(*usernames):
+    """Clean slate, so tests do not depend on a fresh start: mock Scoutnet fixtures reset, all sessions ended,
+    and the given Keycloak users deleted (with their stored tokens; the provider recreates them at login)."""
+    mock("reset")
+    kc_admin("logout-all", "POST")
+    for name in usernames:
+        user = kc_user(name)
+        if user:
+            kc_admin(f"users/{user['id']}", "DELETE")

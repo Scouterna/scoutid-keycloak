@@ -1,0 +1,135 @@
+name: E2E
+
+# End-to-end tests of a ScoutID image: the real image, Postgres, the chart's realm config,
+# a mock Scoutnet and a fake BankID. Runs on this repository's pull requests, building the image from
+# the PR, and is callable from other repos' workflows. On a pull request there are no inputs.
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      image-artifact:
+        description: >-
+          Name of an artifact holding the candidate image as `image.tar` (docker save).
+          Empty: build the image from docker/Dockerfile at e2e-ref.
+        type: string
+        default: ""
+      e2e-ref:
+        description: Ref of Scouterna/scoutid-keycloak to take e2e/ (and the Dockerfile) from.
+        type: string
+        default: main
+      helm-ref:
+        description: >-
+          Ref of Scouterna/scoutid-keycloak-helm to take the realm config from.
+          Empty: the branch named in e2e/helm-ref (normally main).
+        type: string
+        default: ""
+      provider-jar-artifact:
+        description: Artifact with a candidate provider jar (one .jar). Built into the image instead of the released one.
+        type: string
+        default: ""
+      theme-jar-artifact:
+        description: Artifact with a candidate theme jar (one .jar). Built into the image instead of the released one.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Candidate jars cannot be combined with a candidate image
+        if: inputs.image-artifact != '' && (inputs.provider-jar-artifact != '' || inputs.theme-jar-artifact != '')
+        run: |
+          echo "jar artifacts are built into the image; give either image-artifact or jar artifacts." >&2
+          exit 1
+
+      - name: Checkout scoutid-keycloak
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: Scouterna/scoutid-keycloak
+          ref: ${{ inputs.e2e-ref }}
+          path: scoutid-keycloak
+          persist-credentials: false
+
+      - name: Pick the helm ref
+        id: helm
+        env:
+          HELM_REF_INPUT: ${{ inputs.helm-ref }}
+        run: |
+          if [ -n "$HELM_REF_INPUT" ]; then
+            echo "ref=$HELM_REF_INPUT" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ref=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' scoutid-keycloak/e2e/helm-ref 2>/dev/null | grep -m1 . || true)
+          ref=${ref:-main}
+          if [ "$ref" != main ]; then
+            if git ls-remote --exit-code https://github.com/Scouterna/scoutid-keycloak-helm "refs/heads/$ref" > /dev/null; then
+              echo "::warning title=e2e pinned to a helm branch::e2e/helm-ref names helm branch '$ref', not main. Set it back to main as soon as that branch is merged."
+            else
+              echo "::warning title=e2e/helm-ref is stale::helm branch '$ref' no longer exists (merged and deleted?). Using main. Set e2e/helm-ref back to main."
+              ref=main
+            fi
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout scoutid-keycloak-helm (realm config)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: Scouterna/scoutid-keycloak-helm
+          ref: ${{ steps.helm.outputs.ref }}
+          path: scoutid-keycloak-helm
+          persist-credentials: false
+
+      - name: Download candidate image
+        if: inputs.image-artifact != ''
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: ${{ inputs.image-artifact }}
+          path: ${{ runner.temp }}/image
+
+      - name: Load candidate image
+        if: inputs.image-artifact != ''
+        env:
+          IMAGE_DIR: ${{ runner.temp }}/image
+        run: |
+          docker load --input "$IMAGE_DIR/image.tar"
+          echo "SCOUTID_IMAGE=scoutid-keycloak:candidate" >> "$GITHUB_ENV"
+
+      - name: Download candidate provider jar
+        if: inputs.provider-jar-artifact != ''
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: ${{ inputs.provider-jar-artifact }}
+          path: ${{ runner.temp }}/provider
+
+      - name: Download candidate theme jar
+        if: inputs.theme-jar-artifact != ''
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: ${{ inputs.theme-jar-artifact }}
+          path: ${{ runner.temp }}/theme
+
+      - name: Run e2e
+        working-directory: scoutid-keycloak
+        env:
+          PROVIDER_ARTIFACT: ${{ inputs.provider-jar-artifact }}
+          THEME_ARTIFACT: ${{ inputs.theme-jar-artifact }}
+          JAR_DIR: ${{ runner.temp }}
+        run: |
+          # Each artifact holds one jar (not a -sources or -javadoc one).
+          pick() { ls "$JAR_DIR/$1"/*.jar | grep -vE -- '-(sources|javadoc)\.jar$'; }
+          if [ -n "$PROVIDER_ARTIFACT" ]; then export PROVIDER_JAR="$(pick provider)"; fi
+          if [ -n "$THEME_ARTIFACT" ]; then export THEME_JAR="$(pick theme)"; fi
+          e2e/run.sh
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: e2e-logs
+          path: scoutid-keycloak/e2e/logs/
+          if-no-files-found: ignore
