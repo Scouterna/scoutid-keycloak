@@ -6,4 +6,4 @@
 # (merged and deleted), the run warns and uses main.
 #
 # Local runs (e2e/run.sh) ignore this file and use SCOUTID_HELM_DIR.
-fix/profile-scope-sub
+feat/scoutnet-deployment-name

@@ -6,8 +6,9 @@
 realm: scoutid
 
 clients:
-  # Public client, auth code + PKCE, no consent. The redirect target does not exist;
-  # the test suite stops at the redirect and reads the code from it.
+  # Public client, auth code + PKCE. Like every client it asks for consent on the first login
+  # (the chart's client policy); the test browser accepts by default. The redirect target does
+  # not exist; the test suite stops at the redirect and reads the code from it.
   - clientId: e2e-client
     name: e2e test client
     enabled: true
@@ -15,10 +16,10 @@ clients:
     standardFlowEnabled: true
     directAccessGrantsEnabled: false
     redirectUris:
-      - "http://localhost:8299/callback"
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
     attributes:
       pkce.code.challenge.method: S256
-      post.logout.redirect.uris: "http://localhost:8299/*"
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
     defaultClientScopes:
       - basic
       - acr
@@ -28,6 +29,8 @@ clients:
       - email
       - phone
       - scoutnet-memberships
+    optionalClientScopes:
+      - offline_access
 
   # Registered with only profile and email, as a relying party might be: its access tokens must still
   # carry `sub`.
@@ -38,12 +41,124 @@ clients:
     standardFlowEnabled: true
     directAccessGrantsEnabled: false
     redirectUris:
-      - "http://localhost:8299/callback"
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
     attributes:
       pkce.code.challenge.method: S256
     defaultClientScopes:
       - profile
       - email
+
+  # Security level "low": the level's scope as a default client scope.
+  - clientId: e2e-low-client
+    name: e2e low risk client
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
+    defaultClientScopes:
+      - basic
+      - profile
+      - email
+      - scoutid-level-low
+
+  # Security level "high": the level's scope as a default client scope.
+  - clientId: e2e-high-client
+    name: e2e high security level client
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
+    defaultClientScopes:
+      - basic
+      - profile
+      - email
+      - scoutid-level-high
+
+  # A confidential client that may ask for token exchange; ScoutID refuses it.
+  - clientId: e2e-exchange-client
+    name: e2e token exchange client
+    enabled: true
+    publicClient: false
+    secret: e2e-exchange-secret
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      standard.token.exchange.enabled: "true"
+    defaultClientScopes:
+      - basic
+      - profile
+      - email
+
+  # More services for the multi-account tests. No client has a flow override: all use the realm's login.
+
+  - clientId: e2e-other-client
+    name: e2e second service
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
+    defaultClientScopes:
+      - basic
+      - acr
+      - roles
+      - web-origins
+      - profile
+      - email
+      - phone
+      - scoutnet-memberships
+
+  - clientId: e2e-consent-client
+    name: e2e service with consent
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    consentRequired: true
+    redirectUris:
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/callback"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:$(env:E2E_REDIRECT_PORT)/*"
+    defaultClientScopes:
+      - basic
+      - acr
+      - roles
+      - web-origins
+      - profile
+      - email
+      - phone
+      - scoutnet-memberships
+
+  # A SAML service. Test only: it may send unsigned requests, so the tests can build them.
+  - clientId: e2e-saml-client
+    name: e2e SAML service
+    protocol: saml
+    enabled: true
+    redirectUris:
+      - "http://localhost:$(env:E2E_REDIRECT_PORT)/saml"
+    attributes:
+      saml.client.signature: "false"
+      saml.force.post.binding: "true"
+      saml_force_name_id_format: "true"
+      saml_name_id_format: username
 
 identityProviders:
   - alias: bankid

@@ -25,8 +25,8 @@ To run a subset, give names of modules, classes or tests; each is matched as a s
 (`unittest -k`):
 
 ```bash
-e2e/run.sh test test_claims
-e2e/run.sh test test_login test_session
+e2e/run.sh test test_consent
+e2e/run.sh test test_member_login test_accounts
 ```
 
 The built image is tagged `scoutid-keycloak:e2e`, or `scoutid-keycloak:e2e-$COMPOSE_PROJECT_NAME` when that is
@@ -43,7 +43,7 @@ export PROVIDER_JAR=/path/to/provider.jar   # THEME_JAR and SCOUTID_HELM_DIR lik
 e2e/run.sh dev up                           # once; the jar and chart paths are fixed here
 # rebuild the jar, or edit the chart's scoutid-config/ or overlay/, then:
 e2e/run.sh dev reload                       # restart Keycloak; re-run config-cli if the realm config changed (about 1 min)
-e2e/run.sh test test_login
+e2e/run.sh test test_member_login
 e2e/run.sh down
 ```
 
@@ -60,8 +60,9 @@ released one; not with `SCOUTID_IMAGE`), `SCOUTID_IMAGE` (test an existing image
 `KEYCLOAK_TAG`, `SCOUTNET_PROVIDER_VERSION`, `SCOUTID_THEME_VERSION` as Dockerfile build args. On failure the
 container logs are in `e2e/logs/`.
 
-Mock Scoutnet's admin endpoints (`GET /admin/state`, `POST /admin/rename/<key>`, `revoke-tokens/<key>`,
-`outage`, `reset`) are on `http://localhost:8291`. Keycloak is on `http://localhost:8280` (admin / admin).
+Mock Scoutnet's answers are built from recordings of the real one (see below). Its admin endpoints (`GET /admin/state`, `POST /admin/rename/<key>`, `revoke-tokens/<key>`,
+`remove-member/<key>`, `outage` (optionally with a `status`), `delay`,
+`issued-tokens`, `reset`) are on `http://localhost:8291`. Keycloak is on `http://localhost:8280` (admin / admin).
 
 ## Covered today
 
@@ -69,17 +70,22 @@ One file per area under `tests/`:
 
 | Area | File | What |
 |---|---|---|
-| login | `test_login.py` | password login by member number, personnummer, email; wrong password, unknown user, non-member, Scoutnet outage refused |
-| claims | `test_claims.py` | ID token, access token and userinfo claims, memberships, no personnummer in tokens; `sub` for a client with only profile and email |
-| remember-me | `test_remember_me.py` | stored persistent token, cookie re-auth, profile refresh from Scoutnet, revoked token falls back to the password form |
-| session | `test_session.py` | SSO cookie, logout, refresh token |
-| fake BankID | `test_bankid_mock.py` | the fake IdP is registered and issues `personnummer` and an opaque `sub` |
+| members | `test_member_login.py` | login by member number, personnummer or email, what the services get (never the personnummer), refused logins, a service with only profile and email, single sign-on and logout, remember-me and without it, a token revoked in Scoutnet |
+| accounts | `test_accounts.py` | several members in one browser: the chooser, silent and hinted requests, removing and logging out, forged requests and cookies, signed out accounts, `prompt=login` and `max_age`, `kc_idp_hint` |
+| SAML | `test_saml.py` | the same login for SAML services: chooser, `IsPassive` (silent or `NoPassive`), `ForceAuthn`, a `Subject` hint, restarting a login (unsigned test client `e2e-saml-client`) |
+| freshness | `test_freshness.py` | how old the data in a token may be, per service class and with Scoutnet down, refused or slow; offline tokens, identity provider login |
+| token storage | `test_token_storage.py` | the stored Scoutnet token: encrypted and bound to its user, deleted only when Scoutnet revokes it, key rotation and missing keys (restarts Keycloak, reads and writes the database with `docker exec`) |
+| consent | `test_consent.py` | new services ask once per user, declining, switching consent off and on, which clients the policy covers, `consent-audit.py` from the chart. `Browser` accepts consent by default (`browser.consent = None` to see the page) |
+| platform | `test_platform.py` | the one login flow, the guardian scope, the version endpoint, no token exchange |
+| Keycloak quirks | `test_quirks.py` | behaviour of Keycloak that ScoutID relies on, one named test each: read its docstring when one fails after an upgrade |
+| demo | `test_demo.py` | the demo service changes a Keycloak and mock Scoutnet on this machine only (no stack needed) |
+| mock Scoutnet | `test_scoutnet_mock.py` | `scoutnet-check.py` against the mock, so it answers as the recordings say |
 
 ## Browser smoke test
 
 `smoke/test_smoke.py` drives the real login page with Playwright, in the pinned
 `mcr.microsoft.com/playwright/python` container on the host network (needs `pip` access once per run):
-the ScoutID theme renders (no Keycloak default theme), and a password login with remember-me unchecked
+the ScoutID theme renders (no Keycloak default theme), and a password login with remember-me unchecked, sharing on the consent page,
 lands on the test client and logs out. Two tests; everything else is covered by the HTTP suite.
 `SMOKE=0` skips it in a full run.
 
@@ -101,6 +107,30 @@ then in these steps (`upgrade/test_before.py`, `test_after.py`, `test_noop.py`):
 3. the candidate realm config runs a second time: it succeeds and the realm export is identical (a no-op).
 
 It is a separate run so the normal suite stays fast (about 3 min on top of the image build).
+
+## Real Scoutnet
+
+`mock-scoutnet/responses/` holds answers of the real Scoutnet, one file per endpoint and case (status, content
+type, body), with every personal value replaced. The mock builds what it says from them, and the provider's tests
+parse copies of them. How tokens behave (bound to the `User-Agent`, revoked by later logins) is modelled
+in `mock-scoutnet/server.js`.
+
+`scoutnet-check.py` asks the real Scoutnet and fails, naming keys and types, when status codes, shapes or token
+behaviour differ from the recordings. It takes a few seconds and needs no Keycloak. Run it on demand, not on
+pull requests; `tests/test_scoutnet_mock.py` runs it against
+the mock.
+
+```bash
+e2e/scoutnet-check.py                # with the accounts in ~/.config/scoutid/scoutnet-test.env
+e2e/scoutnet-check.py --revocation   # by hand: what a token revoked on the profile page gets (no API for it)
+```
+
+The accounts file is plain `KEY=VALUE` without quoting (mode 600; do not `source` it, the password may hold shell
+characters), with `SCOUTNET_TEST_ADULT_USERNAME`, `SCOUTNET_TEST_MINOR_USERNAME` (member numbers) and
+`SCOUTNET_TEST_PASSWORD` (both accounts).
+
+When Scoutnet has changed: edit the recording (never commit real values), make the mock and the provider cope,
+and copy the file to the provider's `src/test/resources/scoutnet/`.
 
 ## Add a test
 

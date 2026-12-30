@@ -16,6 +16,7 @@ x-config-cli: &config-cli
     IMPORT_MANAGED_GROUP: no-delete
     IMPORT_FILES_LOCATIONS: /config/*
     E2E_PUBLIC_URL: http://localhost:${KEYCLOAK_PORT:-8280}
+    E2E_REDIRECT_PORT: ${E2E_REDIRECT_PORT:-8299}
   depends_on:
     keycloak:
       condition: service_healthy
@@ -68,8 +69,13 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       SCOUTNET_BASE_URL: http://mock-scoutnet:8080
+      # Not production, so its tokens are issued under an app id of its own.
+      SCOUTID_DEPLOYMENT_NAME: e2e
       # Signs the device cookie of the multi-account flows. Test value; the chart reads it from a Secret.
       SCOUTID_DEVICE_COOKIE_SECRET: e2e-device-cookie-secret-not-for-production-0123456789
+      # Encrypts the stored Scoutnet tokens. Test value; the token tests restart Keycloak with others.
+      SCOUTID_TOKEN_KEY: ${E2E_TOKEN_KEY-e2e-token-key-not-for-production-0123456789}
+      SCOUTID_TOKEN_KEY_PREVIOUS: ${E2E_TOKEN_KEY_PREVIOUS-}
     ports:
       - "127.0.0.1:${KEYCLOAK_PORT:-8280}:8080"
     healthcheck:

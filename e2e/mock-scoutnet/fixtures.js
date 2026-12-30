@@ -34,8 +34,8 @@ function people() {
       scouternaEmail: 'ledare.d@scout.example.test',
     },
     'barn-1': {
-      first: 'Barn', last: '1', pnr: '190001050005', password: 'losenBarn1',
-      email: 'barn.1@example.test', memberNo: 9100005, member: true, dob: '2015-06-01', sex: '2',
+      first: 'Barn', last: '1', pnr: '190001050005', password: 'losenA',   // forelder-a's: scoutnet-check.py takes one password
+      email: '', memberNo: 9100005, member: true, dob: '2015-06-01', sex: '2',
       group: 999, troop: 5001, groupRoles: {}, troopRoles: {},
     },
   };
